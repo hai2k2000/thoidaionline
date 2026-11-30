@@ -31,3 +31,10 @@ test("attendance grid cells open the staff day popup", () => {
 test("day and week grid headers show weekday and dd/mm", () => {
   assert.match(grid, /`\$\{weekday\} \$\{day\.slice\(-2\)\}\/\$\{day\.slice\(5, 7\)\}`/);
 });
+
+
+test("month grid legend and orange marks include M S and S.M without NM", () => {
+  for (const token of ["M =", "S =", "S.M =", "late:", "early:", "late_early:", "text-orange-500"]) assert.ok(grid.includes(token));
+  assert.doesNotMatch(grid, /NM|Ngh\u1ec9 m\u00e1t/);
+  assert.match(grid, /aria-label=\{label\}/); assert.match(grid, /title=\{label\}/);
+});

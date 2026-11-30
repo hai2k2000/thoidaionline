@@ -10,6 +10,17 @@ test("October 2026 sheet matches the official attendance template model", () => 
 test("xlsx contains template merges, formulas, font, page setup, and month sheet name", () => { const files = unzipLocalEntries(buildAttendanceExportXlsx("2026-10", grid)); const sheet = files.get("xl/worksheets/sheet1.xml"); for (const merge of ["A1:C1", "R1:AL1", "A2:C2", "R2:AL2", "A4:C4", "R4:AL4", "A6:AL6", "A7:AL7"]) assert.match(sheet, new RegExp(`mergeCell ref="${merge}"`)); assert.match(sheet, /<f>22-AI10<\/f>/); assert.match(sheet, /orientation="landscape"/); assert.match(sheet, /paperSize="9"/); assert.match(sheet, /fitToWidth="1"/); assert.match(files.get("xl/styles.xml"), /Times New Roman/); assert.match(files.get("xl/workbook.xml"), /sheet name="10"/); });
 test("attendance export builds a real xlsx buffer", () => { assert.ok(Buffer.isBuffer(buildAttendanceExportXlsx("2026-10", grid))); });
 
+test("late and early marks export as visible cells and count in total", () => {
+  const marked = { ...grid, rows: [{ ...grid.rows[0], cells: days.map((date, index) => ({ date, code: index === 0 ? "late" : index === 1 ? "early" : index === 2 ? "late_early" : "future", workday: index < 3 ? 1 : 0 })) }] };
+  const sheet = buildAttendanceExportSheet("2026-10", marked);
+  const data = sheet.rows[9].cells;
+  assert.deepEqual(data.slice(3, 6).map((cell) => cell.value), ["M", "S", "S.M"]);
+  assert.equal(data[34].value, 3);
+  const text = sheet.rows.flatMap((row) => row.cells.map((cell) => cell.value)).join("|");
+  assert.match(text, /Nghỉ mát:/); assert.match(text, /NM/); assert.doesNotMatch(text, /Nghỉ mát:\|M/);
+  assert.match(text, /Đi muộn:.*M/); assert.match(text, /Về sớm:.*S/); assert.match(text, /Đi muộn và về sớm:.*S\.M/);
+});
+
 
 test("footer follows the template: legend in four pairs per row, signatures on one merged row", () => {
   const october = Array.from({ length: 31 }, (_, i) => `2026-10-${String(i + 1).padStart(2, "0")}`);
@@ -68,4 +79,16 @@ test("unfiltered export appends the three default staff exactly like the templat
   assert.deepEqual([minh[3 + 32], minh[3 + 33]], [0, 0]);
   const filtered = buildAttendanceExportSheet("2026-09", { days: sept, rows: listed }, [], { includeDefaultStaff: false });
   assert.ok(!filtered.rows.some((row) => row.cells.some((cell) => cell.value === "Nguyễn Văn Linh")));
+});
+
+
+test("workbook serializes marks and unambiguous legend pairs including KX", () => {
+  const cells = ["late", "early", "late_early", "incomplete"].map((code, index) => ({ date: `2026-10-0${index + 1}`, code, workday: index < 3 ? 1 : 0 }));
+  const marked = { days, rows: [{ ...grid.rows[0], cells }] };
+  const sheet = buildAttendanceExportSheet("2026-10", marked);
+  const text = sheet.rows.flatMap((row) => row.cells.map((cell) => cell.value)).join("|");
+  for (const code of ["NM", "M", "S", "S.M", "KX"]) assert.ok(text.includes(code));
+  const xml = unzipLocalEntries(buildAttendanceExportXlsx("2026-10", marked)).get("xl/worksheets/sheet1.xml");
+  for (const [ref, mark] of [["D10", "M"], ["E10", "S"], ["F10", "S.M"], ["G10", "KX"]]) assert.ok(xml.includes(`r="${ref}"`) && xml.includes(`>${mark}</t>`));
+  assert.match(xml, /<c r="AI10"[^>]*><v>3<\/v><\/c>/);
 });

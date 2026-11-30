@@ -3,7 +3,7 @@ export function classifyAttendanceDay(input: {
   workDate: string;
   today: string;
   isBusinessDate: boolean;
-  log?: { check_in?: string | null; check_out?: string | null; note?: string | null } | null;
+  log?: { check_in?: string | null; check_out?: string | null; note?: string | null; late_exception?: string | null; late_exception_status?: "pending" | "approved" | "rejected" | null } | null;
   leave?: { full: boolean } | null;
   online?: boolean;
   business?: boolean;

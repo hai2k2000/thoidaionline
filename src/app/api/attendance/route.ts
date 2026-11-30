@@ -504,6 +504,7 @@ export async function GET(request: Request) {
       if (statusFilter === "leave") return code === "leave_full" || code === "leave_half";
       if (statusFilter === "forgot") return code === "forgot_card" || code === "forgot_swipe";
       if (statusFilter === "business") return code === "business" || code === "event";
+      if (statusFilter === "incomplete") return ["incomplete", "late", "early", "late_early"].includes(code ?? "");
       return code === statusFilter;
     });
     return filtered.sort((a, b) => {
