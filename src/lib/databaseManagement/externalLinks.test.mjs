@@ -48,7 +48,7 @@ test("form and detail link contracts preserve payload and secure anchors", () =>
   assert.match(detail, /externalLinks: detail.externalLinks/);
   assert.match(detail, /detail.externalLinks.length \? <section/);
   assert.match(detail, /isSafeExternalUrl\(link.url\) \? <a href=\{link.url\} target="_blank" rel="noopener noreferrer"/);
-  assert.match(detail, /\{link.label \|\| link.url\}<\/a>/);
+  assert.match(detail, /<HighlightText text=\{link.label \|\| link.url\} query=\{searchQuery\} \/><\/a>/);
   assert.match(detail, /data_type === "url" && typeof value === "string" && isSafeExternalUrl\(value, true\) \? <a href=\{value\} target="_blank" rel="noopener noreferrer"/);
   assert.match(detail, /!detail\?\.editKeepsStatus && \(detail\?\.record.status === "approved"/);
   assert.match(detail, /detail.canEdit \? <button/);

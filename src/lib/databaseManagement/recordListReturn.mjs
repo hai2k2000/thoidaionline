@@ -21,3 +21,9 @@ export function recordListReturnUrl() {
     return FALLBACK;
   }
 }
+
+/** Link to a record that carries the search term, so the detail page can highlight it. */
+export function recordDetailHref(recordId, query) {
+  const term = typeof query === "string" ? query.trim() : "";
+  return `/database/records/${encodeURIComponent(recordId)}${term ? `?q=${encodeURIComponent(term)}` : ""}`;
+}
