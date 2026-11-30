@@ -76,11 +76,11 @@ test("late flags without a workday no longer fall back to incomplete zero and bl
   assert.equal(result.workday, 1);
 });
 
-test("incomplete zero workday exports KX while preserving its screen symbol and numeric overrides", () => {
+test("incomplete zero workday exports TG while preserving its screen symbol and numeric overrides", () => {
   for (const log of [{ check_in: "08:30" }, { check_out: "17:00" }]) {
     const result = classifyAttendanceDay({ ...base, log, calculation: calculateAttendance({ checkIn: log.check_in, checkOut: log.check_out }) });
     assert.equal(result.code, "incomplete"); assert.equal(result.symbol, "✓"); assert.equal(result.workday, 0);
-    assert.equal(exportCellValue(result), "KX");
+    assert.equal(exportCellValue(result), "TG");
     assert.equal(exportCellValue(classifyAttendanceDay({ ...base, log, adjustment: { workday: 0.5 } })), 0.5);
   }
 });
