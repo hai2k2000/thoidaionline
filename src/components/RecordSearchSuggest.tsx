@@ -4,6 +4,7 @@ import { KeyboardEvent, ReactNode, useEffect, useId, useRef, useState } from "re
 import { useRouter } from "next/navigation";
 import { presentStatus } from "@/lib/databaseManagement/recordsListPresentation.mjs";
 import { highlightRanges } from "@/lib/databaseManagement/searchHighlight.mjs";
+import { saveRecordListUrl } from "@/lib/databaseManagement/recordListReturn.mjs";
 
 type Suggestion = { id: string; record_code: string; title: string; status: string; record_type_name?: string | null; total_count?: number | null };
 
@@ -61,7 +62,17 @@ export default function RecordSearchSuggest({ value, onChange, onSearch, scopePa
   }, [query, open, scope]);
 
   const showList = open && query !== "";
-  const goTo = (item: Suggestion) => { setOpen(false); router.push(`/database/records/${item.id}`); };
+  const goTo = (item: Suggestion) => {
+    setOpen(false);
+    // Keep the typed term in the list URL so "back" returns to these search results.
+    const params = new URLSearchParams(window.location.search);
+    params.set("q", value.trim());
+    params.delete("page");
+    const listUrl = `/database/records?${params}`;
+    saveRecordListUrl(listUrl);
+    window.history.replaceState(window.history.state, "", listUrl);
+    router.push(`/database/records/${item.id}`);
+  };
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === "ArrowDown" && showList && items.length) { event.preventDefault(); setActive((current) => (current + 1) % items.length); }
     else if (event.key === "ArrowUp" && showList && items.length) { event.preventDefault(); setActive((current) => (current <= 0 ? items.length - 1 : current - 1)); }
