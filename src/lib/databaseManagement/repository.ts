@@ -297,6 +297,27 @@ export async function getDatabaseRecordAclManagement(actor: DatabaseRecordActor,
 
 export type DatabaseRecordListQuery = { q?: string; status?: string; visibility?: "department" | "public"; recordTypeId?: string; categoryId?: string; languageCode?: string; limit?: number; offset?: number; createdFrom?: string; createdTo?: string; updatedFrom?: string; updatedTo?: string; departmentId?: string; ownerId?: string; createdBy?: string; hasFiles?: boolean; keyword?: string; sort?: string; sortDir?: string };
 
+export type RecordAttachmentSummary = { files: number; images: number; links: number };
+const emptyAttachments: RecordAttachmentSummary = { files: 0, images: 0, links: 0 };
+
+/** Counts used by the records list to show file / image / link icons. */
+async function recordAttachmentSummary(rows: Array<{ id: string; metadata?: Record<string, unknown> | null }>) {
+  const summary = new Map<string, RecordAttachmentSummary>();
+  const recordIds = rows.map((row) => row.id);
+  if (!recordIds.length) return summary;
+  const [files, links] = await Promise.all([
+    serverSupabase.from("db_record_files").select("record_id,mime_type").in("record_id", recordIds),
+    serverSupabase.from("db_record_external_links").select("record_id").in("record_id", recordIds),
+  ]);
+  if (files.error || links.error) throw files.error ?? links.error;
+  const entry = (id: string) => { const current = summary.get(id) ?? { ...emptyAttachments }; summary.set(id, current); return current; };
+  for (const file of files.data ?? []) { const item = entry(file.record_id); if (String(file.mime_type ?? "").startsWith("image/")) item.images += 1; else item.files += 1; }
+  for (const link of links.data ?? []) entry(link.record_id).links += 1;
+  // The "Liên kết tham chiếu" form field also counts as a link.
+  for (const row of rows) if (typeof row.metadata?.reference_url === "string" && row.metadata.reference_url.trim()) entry(row.id).links += 1;
+  return summary;
+}
+
 export async function listVisibleDatabaseRecords(actor: DatabaseRecordActor, filters: DatabaseRecordListQuery = {}) {
   let categoryId = filters.categoryId ?? null;
   if (categoryId && filters.languageCode) {
@@ -342,8 +363,9 @@ export async function listVisibleDatabaseRecords(actor: DatabaseRecordActor, fil
     : { data: [], error: null };
   if (types.error) throw types.error;
   const typeById = new Map((types.data ?? []).map((type) => [type.id, type]));
+  const attachments = await recordAttachmentSummary(rows);
   const categoryIds = [...new Set(rows.map((row) => row.category_id))];
-  if (!categoryIds.length) return rows.map((row) => ({ ...row, record_type_code: typeById.get(row.record_type_id)?.code ?? null, record_type_name: typeById.get(row.record_type_id)?.name ?? null }));
+  if (!categoryIds.length) return rows.map((row) => ({ ...row, attachments: attachments.get(row.id) ?? emptyAttachments, record_type_code: typeById.get(row.record_type_id)?.code ?? null, record_type_name: typeById.get(row.record_type_id)?.name ?? null }));
   const categories = await serverSupabase.from("db_categories").select("id,code,name,parent_id").in("id", categoryIds);
   if (categories.error) throw categories.error;
   const parentIds = [...new Set((categories.data ?? []).map((category) => category.parent_id).filter(Boolean))];
@@ -354,6 +376,7 @@ export async function listVisibleDatabaseRecords(actor: DatabaseRecordActor, fil
   const languageByCategory = new Map((categories.data ?? []).map((category) => [category.id, languageCodeForCategory(category.code)]));
   return rows.map((row) => ({
     ...row,
+    attachments: attachments.get(row.id) ?? emptyAttachments,
     language_code: row.language_code ?? languageByCategory.get(row.category_id) ?? null,
     category_code: (parentById.get(categoryById.get(row.category_id)?.parent_id ?? "") ?? categoryById.get(row.category_id))?.code ?? null,
     category_name: (parentById.get(categoryById.get(row.category_id)?.parent_id ?? "") ?? categoryById.get(row.category_id))?.name ?? null,
