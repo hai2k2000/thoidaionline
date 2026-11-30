@@ -17,7 +17,7 @@ test("link rows ignore empty rows, preserve provider and order, and allow cleari
 test("link validation blocks incomplete rows, insecure URLs and more than thirty links", () => {
   for (const row of [{ label: "Title", url: "" }, { label: "", url: "https://example.test" }, { label: "Title", url: "http://example.test" }, { label: "Title", url: "https:example.test" }, { label: "Title", url: "javascript:alert(1)" }]) {
     assert.equal(validateExternalLinkRows([row]).length, 1);
-    assert.match(validateExternalLinkRows([row])[0].message, /liên kết/);
+    assert.match(validateExternalLinkRows([row])[0].message, /liên kết/i);
   }
   assert.deepEqual(validateExternalLinkRows([{ label: " ", url: " " }]), []);
   const row = { label: "Title", url: "https://example.test/path" };

@@ -14,6 +14,11 @@ function validExternalLink(link: unknown) {
   } catch { return false; }
 }
 
+/** One error per rejected link, named externalLinks.<n>, so the form can mark that row. */
+function externalLinkRowErrors(links: unknown) {
+  return Array.isArray(links) ? links.flatMap((link, index) => validExternalLink(link) ? [] : [{ field: `externalLinks.${index}`, code: "invalid_external_link" }]) : [];
+}
+
 function validKeywords(value: unknown) {
   return Array.isArray(value) && value.every((keyword) => typeof keyword === "string" && keyword.trim().length > 0 && keyword.length <= 120);
 }
@@ -85,7 +90,7 @@ export function validateDatabaseRecordInput(input: unknown): { ok: true; value: 
   if (value.languageCode !== undefined && value.languageCode !== null && !["vi", "en", "zh", "lo", "km", "ru"].includes(value.languageCode)) errors.push({ field: "languageCode", code: "invalid_option" });
   if (value.visibility !== undefined && value.visibility !== "department" && value.visibility !== "public") errors.push({ field: "visibility", code: "invalid_option" });
   if (value.keywords !== undefined && !validKeywords(value.keywords)) errors.push({ field: "keywords", code: "invalid_keywords" });
-  if (value.externalLinks !== undefined && (!Array.isArray(value.externalLinks) || value.externalLinks.length > 30 || value.externalLinks.some((link) => !validExternalLink(link)))) errors.push({ field: "externalLinks", code: "invalid_external_link" });
+  if (value.externalLinks !== undefined && (!Array.isArray(value.externalLinks) || value.externalLinks.length > 30 || value.externalLinks.some((link) => !validExternalLink(link)))) errors.push({ field: "externalLinks", code: "invalid_external_link" }, ...externalLinkRowErrors(value.externalLinks));
   if (errors.length) return { ok: false, errors };
   return { ok: true, value: {
     categoryId: value.categoryId!, recordTypeId: value.recordTypeId!, title: value.title!.trim(),
@@ -112,7 +117,7 @@ export function validateDatabaseRecordUpdateInput(input: unknown): { ok: true; v
     else result.visibility = value.visibility;
   }
   if (value.keywords !== undefined && !validKeywords(value.keywords)) errors.push({ field: "keywords", code: "invalid_keywords" });
-  if (value.externalLinks !== undefined && (!Array.isArray(value.externalLinks) || value.externalLinks.length > 30 || value.externalLinks.some((link) => !validExternalLink(link)))) errors.push({ field: "externalLinks", code: "invalid_external_link" });
+  if (value.externalLinks !== undefined && (!Array.isArray(value.externalLinks) || value.externalLinks.length > 30 || value.externalLinks.some((link) => !validExternalLink(link)))) errors.push({ field: "externalLinks", code: "invalid_external_link" }, ...externalLinkRowErrors(value.externalLinks));
   if (value.keywords !== undefined && validKeywords(value.keywords)) result.keywords = value.keywords as string[];
   if (value.externalLinks !== undefined && Array.isArray(value.externalLinks) && value.externalLinks.every(validExternalLink)) result.externalLinks = (value.externalLinks as NonNullable<DatabaseRecordUpdateInput["externalLinks"]>).map((link) => ({ ...link, label: link.label.trim() }));
   if (errors.length) return { ok: false, errors };
