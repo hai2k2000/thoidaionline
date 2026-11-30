@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 const page = readFileSync(new URL("../app/attendance/page.tsx", import.meta.url), "utf8");
 
 test("attendance filter bar puts department before staff", () => {
-  const filterBar = page.match(/isOrganizationView \? <div className="mt-3[\s\S]*?<\/div> : null/);
+  const filterBar = page.match(/isOrganizationView \? <MobileFilters label="[^"]+">[\s\S]*?<\/MobileFilters>/);
   assert.ok(filterBar);
   assert.ok(filterBar[0].indexOf("Phòng ban") < filterBar[0].indexOf("Nhân viên"));
 });

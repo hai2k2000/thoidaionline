@@ -7,6 +7,9 @@ const labels = {
   event: ["SK", "Đi sự kiện", 1],
   online: ["OL", "Làm việc online", 1],
   present: ["✓", "Đi làm", 1],
+  late: ["M", "Đi muộn", 1],
+  early: ["S", "Về sớm", 1],
+  late_early: ["S.M", "Đi muộn và về sớm", 1],
   incomplete: ["✓", "Đi làm (thiếu giờ/đi muộn/về sớm)", 0],
   absent: ["✗", "Nghỉ không phép", 0],
   forgot_card: ["QT", "Quên thẻ", 1],
@@ -22,6 +25,8 @@ const forgotCodeFromNotes = (...notes) => {
 };
 
 export function classifyAttendanceDay({ workDate, today, isBusinessDate, log = null, leave = null, online = false, business = false, event = false, adjustment = null, calculation = null, note = null, adminNote = null, systemNote = null }) {
+  // Calculation flags retain the raw lateness for counters; approval only changes the mark.
+  const late = calculation?.late && !(log?.late_exception === "sudden_work" && log?.late_exception_status === "approved");
   /** @type {string} */
   let code;
   if (workDate > today) code = "future";
@@ -31,7 +36,10 @@ export function classifyAttendanceDay({ workDate, today, isBusinessDate, log = n
   else if (business) code = "business";
   else if (event) code = "event";
   else if (online && !log?.check_in && !log?.check_out) code = "online";
-  else if (log?.check_in && log?.check_out && !calculation?.late && !calculation?.early) code = "present";
+  else if (log?.check_in && log?.check_out && late && calculation?.early) code = "late_early";
+  else if (log?.check_in && log?.check_out && late) code = "late";
+  else if (log?.check_in && log?.check_out && calculation?.early) code = "early";
+  else if (log?.check_in && log?.check_out) code = "present";
   else if (log?.check_in || log?.check_out) code = "incomplete";
   else code = "absent";
   const [symbol, baseLabel, defaultWorkday] = labels[code];
