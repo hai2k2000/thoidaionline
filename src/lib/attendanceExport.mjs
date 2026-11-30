@@ -6,7 +6,7 @@ export function countBusinessDays(month) { return daysInMonth(month).filter((dat
 export function exportDayHeader(workDate) { return Number(workDate.slice(8, 10)); }
 export function exportTitle(month) { return `BẢNG CHẤM CÔNG THÁNG ${month.slice(5, 7)}/${month.slice(0, 4)}`; }
 export function exportWorkdays(month, gridDays) { return gridDays.filter((day) => day.startsWith(month) && ![0, 6].includes(new Date(`${day}T12:00:00Z`).getUTCDay())); }
-const symbolForCell = (cell) => ({ present: 1, late: "M", early: "S", late_early: "S.M", incomplete: Number(cell?.workday) || "KX", absent: "", leave_full: "P", leave_half: "½P", online: "OL", business: "CT", event: "SK", weekend: "", future: "", forgot_card: "QT", forgot_swipe: "QQ" }[cell?.code] ?? "");
+const symbolForCell = (cell) => ({ present: 1, late: "M", early: "S", late_early: "S.M", incomplete: Number(cell?.workday) || "TG", absent: "", leave_full: "P", leave_half: "½P", online: "OL", business: "CT", event: "SK", weekend: "", future: "", forgot_card: "QT", forgot_swipe: "QQ" }[cell?.code] ?? "");
 export function exportCellValue(cell) { return symbolForCell(cell); }
 const styleForCode = () => "day";
 
@@ -61,7 +61,7 @@ export function buildAttendanceExportSheet(month, grid, monthlyRows = [], option
       rows.push({ height: 20.1, cells: [...values.map((value, cellIndex) => ({ value, style: cellIndex >= 3 && cellIndex < 3 + days.length ? styleForCode() : cellIndex === 0 || cellIndex >= 3 + days.length ? "center" : "body" })), { ...nCell, style: "center" }, { ...clCell, style: "center" }] });
     });
   }
-  const legendPairs = [["Nghỉ phép", "P"], ["Con ốm", "C.ô"], ["Ốm", "Ô"], ["Chế độ", "CĐ"], ["Ngừng việc", "N"], ["Nghỉ việc riêng", "R"], ["Nghỉ mát", "NM"], ["Nghỉ không lương", "Ro"], ["Hội nghị, học tập", "H"], ["Đi công tác", "CT"], ["Nghỉ Tết", "NT"], ["Ngày lễ", "NL"], ["Đi sự kiện", "SK"], ["Làm việc online", "OL"], ["Quên thẻ", "QT"], ["Quên quẹt thẻ", "QQ"], ["Nghỉ phép nửa ngày", "½P"], ["Đi muộn", "M"], ["Về sớm", "S"], ["Đi muộn và về sớm", "S.M"], ["Thiếu giờ vào/ra", "KX"]];
+  const legendPairs = [["Nghỉ phép", "P"], ["Con ốm", "C.ô"], ["Ốm", "Ô"], ["Chế độ", "CĐ"], ["Ngừng việc", "N"], ["Nghỉ việc riêng", "R"], ["Nghỉ mát", "NM"], ["Nghỉ không lương", "Ro"], ["Hội nghị, học tập", "H"], ["Đi công tác", "CT"], ["Nghỉ Tết", "NT"], ["Ngày lễ", "NL"], ["Đi sự kiện", "SK"], ["Làm việc online", "OL"], ["Quên thẻ", "QT"], ["Quên quẹt thẻ", "QQ"], ["Nghỉ phép nửa ngày", "½P"], ["Đi muộn", "M"], ["Về sớm", "S"], ["Đi muộn và về sớm", "S.M"], ["Thiếu giờ vào/ra", "TG"]];
   // Template layout: label/code column pairs B/C, D/J, N/T, X/AC; signatures span A:B, D:O, Q:Y, AD:last.
   const legendSlots = [[2, 3], [4, 10], [14, 20], [24, 29]];
   const footerMerges = [];

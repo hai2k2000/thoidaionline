@@ -82,13 +82,13 @@ test("unfiltered export appends the three default staff exactly like the templat
 });
 
 
-test("workbook serializes marks and unambiguous legend pairs including KX", () => {
+test("workbook serializes marks and unambiguous legend pairs including TG", () => {
   const cells = ["late", "early", "late_early", "incomplete"].map((code, index) => ({ date: `2026-10-0${index + 1}`, code, workday: index < 3 ? 1 : 0 }));
   const marked = { days, rows: [{ ...grid.rows[0], cells }] };
   const sheet = buildAttendanceExportSheet("2026-10", marked);
   const text = sheet.rows.flatMap((row) => row.cells.map((cell) => cell.value)).join("|");
-  for (const code of ["NM", "M", "S", "S.M", "KX"]) assert.ok(text.includes(code));
+  for (const code of ["NM", "M", "S", "S.M", "TG"]) assert.ok(text.includes(code));
   const xml = unzipLocalEntries(buildAttendanceExportXlsx("2026-10", marked)).get("xl/worksheets/sheet1.xml");
-  for (const [ref, mark] of [["D10", "M"], ["E10", "S"], ["F10", "S.M"], ["G10", "KX"]]) assert.ok(xml.includes(`r="${ref}"`) && xml.includes(`>${mark}</t>`));
+  for (const [ref, mark] of [["D10", "M"], ["E10", "S"], ["F10", "S.M"], ["G10", "TG"]]) assert.ok(xml.includes(`r="${ref}"`) && xml.includes(`>${mark}</t>`));
   assert.match(xml, /<c r="AI10"[^>]*><v>3<\/v><\/c>/);
 });
