@@ -4,7 +4,7 @@ import { KeyboardEvent, ReactNode, useEffect, useId, useRef, useState } from "re
 import { useRouter } from "next/navigation";
 import { presentStatus } from "@/lib/databaseManagement/recordsListPresentation.mjs";
 import { highlightRanges } from "@/lib/databaseManagement/searchHighlight.mjs";
-import { saveRecordListUrl } from "@/lib/databaseManagement/recordListReturn.mjs";
+import { recordDetailHref, saveRecordListUrl } from "@/lib/databaseManagement/recordListReturn.mjs";
 
 type Suggestion = { id: string; record_code: string; title: string; status: string; record_type_name?: string | null; total_count?: number | null };
 
@@ -71,7 +71,7 @@ export default function RecordSearchSuggest({ value, onChange, onSearch, scopePa
     const listUrl = `/database/records?${params}`;
     saveRecordListUrl(listUrl);
     window.history.replaceState(window.history.state, "", listUrl);
-    router.push(`/database/records/${item.id}`);
+    router.push(recordDetailHref(item.id, value));
   };
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === "ArrowDown" && showList && items.length) { event.preventDefault(); setActive((current) => (current + 1) % items.length); }

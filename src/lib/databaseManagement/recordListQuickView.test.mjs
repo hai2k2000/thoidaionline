@@ -33,3 +33,15 @@ test("list shows attachment icons and a quick view popup", () => {
   assert.match(repo, /startsWith\("image\/"\)\) item\.images \+= 1/);
   assert.match(read("../../components/RecordQuickView.tsx"), /role="dialog" aria-modal="true"/);
 });
+
+test("opening a record from a search carries the term and highlights it", async () => {
+  const { recordDetailHref } = await import("./recordListReturn.mjs");
+  assert.equal(recordDetailHref("abc", " hop dong "), "/database/records/abc?q=hop%20dong");
+  assert.equal(recordDetailHref("abc", ""), "/database/records/abc");
+  const detail = read("../../app/database/records/[id]/page.tsx");
+  assert.match(detail, /<HighlightText text=\{detail\.record\.title\} query=\{searchQuery\} \/>/);
+  assert.match(detail, /<HighlightText text=\{formatMetadataValue\(key, value\)\} query=\{searchQuery\} \/>/);
+  assert.match(detail, /SearchHitBanner/);
+  assert.match(read("../../app/database/records/page.tsx"), /router\.push\(recordDetailHref\(row\.id, filters\.q\)\)/);
+  assert.match(read("../../components/HighlightText.tsx"), /bg-yellow-200/);
+});
