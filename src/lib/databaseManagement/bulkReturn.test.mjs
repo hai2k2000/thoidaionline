@@ -35,5 +35,15 @@ test("list page asks one reason and sends the unapprove action", () => {
   assert.match(page, /hasPermission\("record\.sensitive\.access"\) \? returnSelection\(rows, filters\.status\)/);
   assert.match(page, /validateReturnReason\(reason\)/);
   assert.match(page, /action: "unapprove", reason: reason\.trim\(\)/);
-  assert.match(page, /Trả lại đã chọn \(\$\{selectedReturnRows\.length\}\)/);
+  assert.match(page, /Trả lại \(\$\{selectedReturnRows\.length\}\)/);
+});
+
+test("one select-all and one action bar drive both approve and return", () => {
+  const page = readFileSync(new URL("../../app/database/records/page.tsx", import.meta.url), "utf8");
+  assert.match(page, /const actionableRows = \[\.\.\.approvableRows, \.\.\.returnableRows\];/);
+  assert.match(page, /aria-label="Chọn tất cả hồ sơ trên trang"/);
+  assert.match(page, /aria-label="Thao tác hàng loạt"/);
+  assert.match(page, /Duyệt \(\$\{selectedRows\.length\}\)/);
+  assert.match(page, /Bỏ chọn/);
+  assert.doesNotMatch(page, /returnIds/);
 });
