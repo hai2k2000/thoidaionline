@@ -1,4 +1,4 @@
-import { readSheet } from "read-excel-file/node";
+import { readSheetWithMergedCells } from "./excelMergedCells.mjs";
 import { reporterLanguageLabel } from "./onlineWorkLanguage.mjs";
 
 const GROUPS = new Set(["Anh", "Trung", "Lào", "Khmer", "Nga", "Các tổ làm online"]);
@@ -20,7 +20,9 @@ export function parseOnlineWorkWorkbook(workbook) {
   for (let index = 0; index < rows.length; index += 1) {
     const row = rows[index] ?? [];
     const dates = new Map();
-    row.forEach((cell, column) => { const date = asIsoDate(cell); if (date) dates.set(column, date); });
+    // A merged cell repeats its date across columns: count each date once (first column).
+    const seen = new Set();
+    row.forEach((cell, column) => { const date = asIsoDate(cell); if (date && !seen.has(date)) { seen.add(date); dates.set(column, date); } });
     if (dates.size < 2) continue;
     const assignmentRow = rows[index + 1] ?? [];
     for (const [column, date] of dates) {
@@ -39,7 +41,7 @@ export function parseOnlineWorkWorkbook(workbook) {
 }
 
 export async function readOnlineWorkWorkbook(buffer) {
-  return parseOnlineWorkWorkbook({ sheets: [{ rows: await readSheet(buffer) }] });
+  return parseOnlineWorkWorkbook({ sheets: [{ rows: await readSheetWithMergedCells(buffer) }] });
 }
 
 export function resolveOnlineWorkImport(parsed, people) {
