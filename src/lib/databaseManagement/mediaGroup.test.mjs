@@ -16,6 +16,8 @@ const revert = read("scripts/production/database-management-category-editors-rev
 // 20261130100000 intentionally redefines the search RPC (accent-insensitive, relevance); its revert restores the editors body.
 const searchFoldName = "20261130100000_database_management_v1_search_fold_relevance.sql";
 const searchFoldRevert = read("scripts/production/database-management-search-fold-revert.sql");
+// 20261130120000 widens the search text to every field, links and file names.
+const searchAllFieldsName = "20261130120000_database_management_v1_search_all_fields.sql";
 const repository = read("src/lib/databaseManagement/repository.ts");
 const functionBody = (sql) => sql.match(/create or replace function public\.api_search_database_records\([\s\S]*?\$function\$;/)[0];
 const clause = " or exists (select 1 from public.db_category_editors e where e.user_id = p_actor_id and e.category_id = c.category_id)";
@@ -25,7 +27,7 @@ test("search copy changes only non-restricted visibility and revert restores exa
   assert.equal(functionBody(editors).replace(clause, ""), functionBody(source));
   assert.equal(functionBody(revert), functionBody(source));
   assert.equal(functionBody(searchFoldRevert).replace(/\r\n/g, "\n"), functionBody(editors).replace(/\r\n/g, "\n"));
-  for (const name of readdirSync(prefix).filter((name) => name > sourceName && name !== editorsName && name !== searchFoldName)) {
+  for (const name of readdirSync(prefix).filter((name) => name > sourceName && name !== editorsName && name !== searchFoldName && name !== searchAllFieldsName)) {
     assert.doesNotMatch(read(prefix + name), /create\s+or\s+replace\s+function\s+public\.api_search_database_records/i, name);
   }
 });

@@ -23,3 +23,11 @@ test("migration folds the same way and ranks by relevance", () => {
   const repo = readFileSync(new URL("./repository.ts", import.meta.url), "utf8");
   assert.match(repo, /\? "relevance" : filters\.sort \?\? "updated_at"/);
 });
+
+test("search covers every metadata field, external links and file names", () => {
+  const sql = readFileSync(new URL("../../../supabase/migrations/20261130120000_database_management_v1_search_all_fields.sql", import.meta.url), "utf8");
+  assert.doesNotMatch(sql, /f\.searchable = true/);
+  assert.match(sql, /from public\.db_record_external_links l where l\.record_id = c\.id/);
+  assert.match(sql, /from public\.db_record_files fl where fl\.record_id = c\.id/);
+  assert.match(sql, /case when not c\.metadata_denied then/);
+});
