@@ -21,7 +21,7 @@ type QuickDetail = {
 
 const SYSTEM_KEYS = new Set(["record_code", "title", "summary", "status", "keywords", "reference_url"]);
 let catalogPromise: Promise<Catalog | null> | null = null;
-const loadCatalog = () => (catalogPromise ??= fetch("/api/database/catalog", { cache: "no-store" }).then((response) => response.ok ? response.json() : null).catch(() => { catalogPromise = null; return null; }));
+const loadCatalog = (): Promise<Catalog | null> => (catalogPromise ??= fetch("/api/database/catalog", { cache: "no-store" }).then((response) => response.ok ? response.json() as Promise<Catalog> : null).catch(() => { catalogPromise = null; return null; }));
 
 function formatValue(field: FormField | undefined, value: unknown) {
   const label = (item: unknown) => field?.options?.find((option) => option.value === item)?.label ?? String(item);
@@ -46,7 +46,8 @@ export default function RecordQuickView({ recordId, onClose }: { recordId: strin
       .then(([record, catalog]) => {
         if (controller.signal.aborted) return;
         setDetail(record);
-        setFields(catalog?.forms?.find((form) => form.record_type_id === record.record.record_type_id)?.db_form_fields ?? []);
+        const forms: NonNullable<Catalog["forms"]> = (catalog as Catalog | null)?.forms ?? [];
+        setFields(forms.find((form) => form.record_type_id === record.record.record_type_id)?.db_form_fields ?? []);
       })
       .catch(() => { if (!controller.signal.aborted) setError("Không tải được hồ sơ. Thử mở trang chi tiết."); });
     return () => controller.abort();
