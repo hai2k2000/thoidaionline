@@ -329,7 +329,8 @@ export async function listVisibleDatabaseRecords(actor: DatabaseRecordActor, fil
     p_created_by: filters.createdBy ?? null,
     p_has_files: filters.hasFiles ?? null,
     p_keyword: filters.keyword?.trim() || null,
-    p_sort: filters.sort ?? "updated_at",
+    // With a search term and the default sort, rank by relevance (exact/prefix title or code first).
+    p_sort: filters.q?.trim() && (filters.sort ?? "updated_at") === "updated_at" && (filters.sortDir ?? "desc") === "desc" ? "relevance" : filters.sort ?? "updated_at",
     p_sort_dir: filters.sortDir ?? "desc",
     p_visibility: filters.visibility ?? null,
   });
