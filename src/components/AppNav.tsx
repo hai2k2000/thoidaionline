@@ -16,6 +16,8 @@ import { getMobileNavigation, isMobileNavigationActive, isMobileKeyboardOpen, is
 import { createPortal } from "react-dom";
 import InstallAppLink from "@/components/InstallAppLink";
 import { ReleaseVersionLabel } from "@/components/ReleaseVersion";
+import { groupPhase2Navigation, getInitialAppNavGroup, toggleAppNavGroup, type AppNavGroup, type AppNavGroupKey } from "@/components/appNavState";
+import { readAppNavCollapsed, writeAppNavCollapsed } from "@/components/appNavState";
 
 type AppNavProps = {
   currentPath: string;
@@ -79,6 +81,41 @@ const linkClass = (active: boolean) =>
       : "text-slate-700 hover:bg-slate-100 hover:text-slate-950"
   }`;
 
+const itemLabel = (item: { id: string; href: string; label?: string }) => item.href === "/my-tasks" ? "Công việc của tôi" : item.label ?? labels[item.id as keyof typeof labels] ?? item.id;
+
+function TooltipPortal({ anchor, label }: { anchor: HTMLElement | null; label: string }) {
+  if (!anchor) return null;
+  const rect = anchor.getBoundingClientRect();
+  return createPortal(<span id={anchor.getAttribute("aria-describedby") ?? undefined} role="tooltip" style={{ position: "fixed", left: rect.right + 8, top: rect.top + rect.height / 2, transform: "translateY(-50%)" }} className="app-nav-tooltip">{label}</span>, document.body);
+}
+
+function RailLink({ href, label, id, active, onNavigate }: { href: string; label: string; id: keyof typeof labels; active: boolean; onNavigate: () => void }) {
+  const ref = useRef<HTMLAnchorElement>(null);
+  const [tooltipAnchor, setTooltipAnchor] = useState<HTMLElement | null>(null);
+  return <><Link ref={ref} href={href} onClick={onNavigate} aria-label={label} aria-describedby={`app-nav-tooltip-${id}`} onMouseEnter={() => setTooltipAnchor(ref.current)} onMouseLeave={() => setTooltipAnchor(null)} onFocus={() => setTooltipAnchor(ref.current)} onBlur={() => setTooltipAnchor(null)} className="app-nav-group-header app-nav-group-header-collapsed"><NavIcon id={id} active={active} /></Link>{tooltipAnchor ? <TooltipPortal anchor={tooltipAnchor} label={label} /> : null}</>;
+}
+
+function RailPopover({ group, anchor, onClose, currentPath, onNavigate }: { group: AppNavGroup; anchor: HTMLElement; onClose: () => void; currentPath: string; onNavigate: () => void }) {
+  const rect = anchor.getBoundingClientRect();
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => { if (event.key === "Escape") { event.preventDefault(); onClose(); anchor.focus(); } };
+    const onPointerDown = (event: PointerEvent) => { if (!(event.target instanceof Node) || !anchor.contains(event.target) && !(event.target as Element).closest("[data-app-nav-popover]")) onClose(); };
+    document.addEventListener("keydown", onKeyDown); document.addEventListener("pointerdown", onPointerDown);
+    return () => { document.removeEventListener("keydown", onKeyDown); document.removeEventListener("pointerdown", onPointerDown); };
+  }, [anchor, onClose]);
+  return createPortal(<nav data-app-nav-popover role="menu" aria-label={group.label} style={{ position: "fixed", left: rect.right + 8, top: rect.top }} className="app-nav-rail-popover">{group.items.map((item) => <Link role="menuitem" key={item.id} href={item.href} onClick={() => { onClose(); onNavigate(); }} className={linkClass(isNavigationActive(currentPath, item.href))}><NavIcon id={item.id as keyof typeof labels} active={isNavigationActive(currentPath, item.href)} /><span>{itemLabel(item)}</span></Link>)}</nav>, document.body);
+}
+
+function GroupSection({ group, open, currentPath, onToggle, onNavigate, collapsed, badge, openRailGroup, setOpenRailGroup }: { group: AppNavGroup; open: boolean; currentPath: string; onToggle: () => void; onNavigate: () => void; collapsed: boolean; badge?: number; openRailGroup: AppNavGroupKey | null; setOpenRailGroup: (key: AppNavGroupKey | null) => void }) {
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const [tooltipAnchor, setTooltipAnchor] = useState<HTMLButtonElement | null>(null);
+  const [popoverAnchor, setPopoverAnchor] = useState<HTMLButtonElement | null>(null);
+  const active = group.items.some((item) => isNavigationActive(currentPath, item.href));
+  const label = group.label;
+  if (collapsed) return <><button ref={buttonRef} type="button" aria-label={label} aria-describedby={`app-nav-tooltip-${group.key}`} onClick={(event) => { setPopoverAnchor(event.currentTarget); setOpenRailGroup(openRailGroup === group.key ? null : group.key); }} onMouseEnter={(event) => setTooltipAnchor(event.currentTarget)} onMouseLeave={() => setTooltipAnchor(null)} onFocus={(event) => setTooltipAnchor(event.currentTarget)} onBlur={() => setTooltipAnchor(null)} className="app-nav-group-header app-nav-group-header-collapsed"><NavIcon id={group.iconId as keyof typeof labels} active={active} /></button>{tooltipAnchor ? <TooltipPortal anchor={tooltipAnchor} label={label} /> : null}{openRailGroup === group.key && popoverAnchor ? <RailPopover group={group} anchor={popoverAnchor} onClose={() => setOpenRailGroup(null)} currentPath={currentPath} onNavigate={onNavigate} /> : null}</>;
+  return <section><button type="button" aria-expanded={open} aria-controls={`app-nav-group-${group.key}`} onClick={onToggle} className="app-nav-group-header"><NavIcon id={group.iconId as keyof typeof labels} active={active} /><span className="flex-1 text-left text-sm font-extrabold">{label}</span>{group.key === "work" && badge !== undefined ? <span aria-label={`${badge} công việc`} className="rounded-full bg-white px-2 py-0.5 text-xs font-bold text-orange-700 ring-1 ring-orange-200">{badge}</span> : null}<ChevronIcon open={open} /></button>{open ? <nav id={`app-nav-group-${group.key}`} aria-label={label} className="space-y-1">{group.items.map((item) => <div key={item.id}>{item.id === "work-schedule" && item.children ? <details open={item.children.some((child) => isNavigationActive(currentPath, child.href))}><summary className={linkClass(isNavigationActive(currentPath, item.href))}><NavIcon id={item.id as keyof typeof labels} active={isNavigationActive(currentPath, item.href)} /><span>{itemLabel(item)}</span><ChevronIcon /></summary><div className="ml-8 mt-1 space-y-1 border-l border-orange-200 pl-2">{item.children.map((child) => <Link key={child.id} href={child.href} onClick={onNavigate} className={linkClass(isNavigationActive(currentPath, child.href))}><span>{itemLabel(child)}</span></Link>)}</div></details> : <Link href={item.href} onClick={onNavigate} aria-current={isNavigationActive(currentPath, item.href) ? "page" : undefined} className={linkClass(isNavigationActive(currentPath, item.href))}><NavIcon id={item.id as keyof typeof labels} active={isNavigationActive(currentPath, item.href)} /><span>{itemLabel(item)}</span></Link>}</div>)}</nav> : null}</section>;
+}
+
 function NavContent({
   currentPath,
   navigation,
@@ -88,6 +125,7 @@ function NavContent({
   avatarUrl,
   mobile = false,
   showHome = false,
+  collapsed = false,
 }: {
   currentPath: string;
   navigation: Phase2Navigation;
@@ -97,6 +135,7 @@ function NavContent({
   avatarUrl?: string | null;
   mobile?: boolean;
   showHome?: boolean;
+  collapsed?: boolean;
 }) {
   const configurationActive = navigation.configuration.some((item) =>
     isNavigationActive(currentPath, item.href));
@@ -107,6 +146,15 @@ function NavContent({
   const [workScheduleOpen, setWorkScheduleOpen] = useState(workScheduleActive);
   const [journalismOpen, setJournalismOpen] = useState(journalismActive);
   const [accountOpen, setAccountOpen] = useState(true);
+  const groupedNavigation = groupPhase2Navigation(navigation);
+  const activeGroup = getInitialAppNavGroup(groupedNavigation, currentPath, isNavigationActive);
+  const [openGroup, setOpenGroup] = useState<AppNavGroupKey | null>(activeGroup);
+  const [openRailGroup, setOpenRailGroup] = useState<AppNavGroupKey | null>(null);
+  const workBadge = navigation.primary.length;
+  const railLink = (href: string, label: string, id: keyof typeof labels) => {
+    const active = isNavigationActive(currentPath, href);
+    return <RailLink href={href} label={label} id={id} active={active} onNavigate={onNavigate} />;
+  };
 
 
   return (
@@ -117,27 +165,9 @@ function NavContent({
         <ReleaseVersionLabel className="mt-1 block truncate text-xs text-slate-600" />
       </div>
 
-      {navigation.primary.length > 0 ? <div className="mt-4 rounded-2xl bg-slate-50/80 p-2 ring-1 ring-slate-200/80">
-      <div className="mb-2.5 flex items-center justify-between rounded-xl bg-gradient-to-r from-orange-100 to-amber-50 px-2.5 py-2 ring-1 ring-orange-200"><div className="flex items-center gap-2"><span className="flex h-6 w-6 items-center justify-center rounded-lg bg-orange-500 text-white"><svg viewBox="0 0 24 24" className="h-3.5 w-3.5 fill-none stroke-current" strokeWidth="2"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg></span><p className="text-xs font-extrabold uppercase tracking-[0.14em] text-orange-900">Công việc</p></div><span className="rounded-full bg-white px-2 py-0.5 text-xs font-bold text-orange-700 ring-1 ring-orange-200">{navigation.primary.length}</span></div>
-      <nav aria-label="Menu chính" className="space-y-1">
-            {showHome ? <Link href="/" onClick={onNavigate} aria-current={isNavigationActive(currentPath, "/") ? "page" : undefined} className={linkClass(isNavigationActive(currentPath, "/"))}><span aria-hidden="true" className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors ${isNavigationActive(currentPath, "/") ? "bg-orange-500 text-white shadow-sm" : "bg-white text-slate-500 ring-1 ring-slate-200 group-hover:bg-orange-100 group-hover:text-orange-700 group-hover:ring-orange-200"}`}><svg viewBox="0 0 24 24" className="h-[18px] w-[18px] fill-none stroke-current" strokeWidth="1.8"><path d="m3 10 9-7 9 7v10H3zM9 20v-7h6v7" /></svg></span><span>{deskCopy.home}</span></Link> : null}
-            {navigation.primary.filter((item) => !["work-schedule-leader", "work-schedule-staff", "duty-schedule", "online-work"].includes(item.id)).map((item) => (
-              item.id === "work-schedule" ? <details key={item.id} open={workScheduleOpen || workScheduleActive} onToggle={(event) => setWorkScheduleOpen(event.currentTarget.open)} className="group"><summary className={linkClass(workScheduleActive)}><NavIcon id={item.id} active={workScheduleActive} /><span className="leading-snug">{labels[item.id]}</span><span className="ml-auto"><ChevronIcon open={workScheduleOpen || workScheduleActive} /></span></summary><div className="ml-8 mt-1 space-y-1 border-l border-orange-200 pl-2">{navigation.primary.filter((child) => ["work-schedule-leader", "work-schedule-staff", "duty-schedule", "online-work"].includes(child.id)).map((child) => <Link key={child.id} href={child.href} aria-current={isNavigationActive(currentPath, child.href) ? "page" : undefined} onClick={onNavigate} className={linkClass(isNavigationActive(currentPath, child.href))}><span className="leading-snug">{labels[child.id]}</span></Link>)}</div></details> : (
-              <Link
-            key={item.id}
-            href={item.href}
-            aria-current={isNavigationActive(currentPath, item.href) ? "page" : undefined}
-            onClick={onNavigate}
-            className={linkClass(isNavigationActive(currentPath, item.href))}
-          >
-            <NavIcon id={item.id} active={isNavigationActive(currentPath, item.href)} /><span className="leading-snug">{item.href === "/my-tasks" ? "C\u00f4ng vi\u1ec7c c\u1ee7a t\u00f4i" : labels[item.id]}</span>
-          </Link>
-              )
-            ))}
-      </nav>
-      </div> : null}
+      {navigation.primary.length > 0 ? <div className="mt-4 rounded-2xl bg-slate-50/80 p-2 ring-1 ring-slate-200/80"><nav aria-label="Menu chính" className="space-y-1">{showHome ? (collapsed ? railLink("/", deskCopy.home, "tasks") : <Link href="/" onClick={onNavigate} aria-current={isNavigationActive(currentPath, "/") ? "page" : undefined} className={linkClass(isNavigationActive(currentPath, "/"))}><NavIcon id="tasks" active={isNavigationActive(currentPath, "/")} /><span>{deskCopy.home}</span></Link>) : null}{navigation.primary.filter((item) => item.id === "announcements").map((item) => collapsed ? railLink(item.href, labels[item.id], item.id) : <Link key={item.id} href={item.href} onClick={onNavigate} aria-current={isNavigationActive(currentPath, item.href) ? "page" : undefined} className={linkClass(isNavigationActive(currentPath, item.href))}><NavIcon id={item.id} active={isNavigationActive(currentPath, item.href)} /><span>{labels[item.id]}</span></Link>)}{groupPhase2Navigation(navigation).map((group) => <GroupSection key={group.key} group={group} open={openGroup === group.key} currentPath={currentPath} onToggle={() => setOpenGroup(toggleAppNavGroup(openGroup, group.key))} onNavigate={onNavigate} collapsed={collapsed} badge={workBadge} openRailGroup={openRailGroup} setOpenRailGroup={setOpenRailGroup} />)}</nav></div> : null}
 
-      {navigation.journalism.length > 0 ? (
+      {collapsed && navigation.journalism.length > 0 ? <div className="mt-3">{railLink(navigation.journalism[0].href, "Nghiệp vụ báo chí", "journalism-tasks")}</div> : navigation.journalism.length > 0 ? (
         <details open={journalismOpen || journalismActive} onToggle={(event) => setJournalismOpen(event.currentTarget.open)} className="group mt-3 rounded-2xl bg-slate-50/80 p-2 ring-1 ring-slate-200/80">
           <summary className="flex cursor-pointer list-none items-center justify-between rounded-xl bg-gradient-to-r from-red-100 to-orange-50 px-2.5 py-2 ring-1 ring-red-200 [&::-webkit-details-marker]:hidden"><div className="flex items-center gap-2"><span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-red-600 text-white"><svg viewBox="0 0 24 24" className="h-3.5 w-3.5 fill-none stroke-current" strokeWidth="2"><path d="M4 6h16M4 12h11M4 18h16"/><circle cx="18" cy="12" r="2"/></svg></span><p className="min-w-0 text-xs font-extrabold uppercase leading-snug tracking-wide text-red-900">NGHIỆP VỤ BÁO CHÍ</p></div><div className="flex items-center gap-2"><span className="rounded-full bg-white px-2 py-0.5 text-xs font-bold text-red-700 ring-1 ring-red-200">{navigation.journalism.length}</span><ChevronIcon open={journalismOpen || journalismActive} /></div></summary>
           <nav aria-label="Nghiệp vụ báo chí" className="mt-2.5 space-y-1">
@@ -156,7 +186,7 @@ function NavContent({
         </details>
       ) : null}
 
-      {navigation.configuration.length > 0 ? (
+      {collapsed && navigation.configuration.length > 0 ? <div className="mt-3"><GroupSection group={{ key: "configuration", label: "Cấu hình", iconId: "permissions", items: navigation.configuration }} open={false} currentPath={currentPath} onToggle={() => undefined} onNavigate={onNavigate} collapsed openRailGroup={openRailGroup} setOpenRailGroup={setOpenRailGroup} /></div> : navigation.configuration.length > 0 ? (
         <details open={configurationOpen || configurationActive} onToggle={(event) => setConfigurationOpen(event.currentTarget.open)} className="group mt-3 rounded-2xl bg-slate-50/80 p-2 ring-1 ring-slate-200/80">
           <summary className="flex cursor-pointer list-none items-center justify-between rounded-xl bg-gradient-to-r from-slate-200 to-slate-50 px-2.5 py-2 ring-1 ring-slate-300 [&::-webkit-details-marker]:hidden"><div className="flex items-center gap-2"><span className="flex h-6 w-6 items-center justify-center rounded-lg bg-slate-600 text-white"><svg viewBox="0 0 24 24" className="h-3.5 w-3.5 fill-none stroke-current" strokeWidth="2"><path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h7M15 18h5"/><circle cx="16" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="13" cy="18" r="2"/></svg></span><p className="text-xs font-extrabold uppercase tracking-[0.14em] text-slate-800">Cấu hình</p></div><div className="flex items-center gap-2"><span className="rounded-full bg-white px-2 py-0.5 text-xs font-bold text-slate-600 ring-1 ring-slate-300">{navigation.configuration.length}</span><ChevronIcon open={configurationOpen || configurationActive} /></div></summary>
           <nav aria-label="Cấu hình" className="mt-2.5 space-y-1">
@@ -175,7 +205,7 @@ function NavContent({
         </details>
       ) : null}
 
-      <div className="mt-auto pt-3">
+      {collapsed ? <div className="mt-auto pt-3">{navigation.account[0] ? railLink(navigation.account[0].href, "Tài khoản", "account") : null}</div> : <div className="mt-auto pt-3">
         <details open={accountOpen} onToggle={(event) => setAccountOpen(event.currentTarget.open)} className="group rounded-2xl bg-gradient-to-br from-slate-50 to-orange-50 p-2 ring-1 ring-slate-200 shadow-sm">
         <summary className="flex cursor-pointer list-none items-center gap-2.5 rounded-xl bg-white/80 px-2.5 py-2.5 ring-1 ring-white [&::-webkit-details-marker]:hidden">
           <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-orange-100 text-sm font-bold text-orange-700 ring-2 ring-white shadow-sm">{avatarUrl ? <img src={avatarUrl} alt="Ảnh đại diện" className="h-full w-full object-cover" /> : (userLabel?.trim().charAt(0).toUpperCase() ?? "?")}</span><div className="min-w-0">
@@ -205,7 +235,7 @@ function NavContent({
           <svg viewBox="0 0 24 24" className="h-4 w-4 fill-none stroke-current" strokeWidth="2"><path d="M10 17l5-5-5-5M15 12H3M14 3h5a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-5"/></svg> Đăng xuất
         </button> : null}
         </details>
-      </div>
+      </div>}
     </div>
   );
 }
@@ -213,6 +243,11 @@ function NavContent({
 export default function AppNav({ currentPath, userLabel }: AppNavProps) {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
+  // Read browser state after hydration to avoid a server/client mismatch.
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => { setCollapsed(readAppNavCollapsed(() => window.localStorage)); }, []);
+  const toggleCollapsed = () => setCollapsed((value) => { const next = !value; try { writeAppNavCollapsed(window.localStorage, next); } catch { /* unavailable storage */ } return next; });
   const [mobileObscured, setMobileObscured] = useState(false);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const mobilePanelRef = useRef<HTMLDivElement>(null);
@@ -337,7 +372,7 @@ export default function AppNav({ currentPath, userLabel }: AppNavProps) {
   }, [mobileOpen, restoreMenuFocus]);
 
   return (
-    <aside data-app-navigation className="w-full lg:w-[252px] lg:shrink-0">
+    <aside data-app-navigation className={`w-full lg:shrink-0 ${collapsed ? "lg:w-[4.5rem]" : "lg:w-[252px]"}`}>
       <div className="desktop-notifications fixed right-4 top-4 z-[60] hidden items-center gap-2 lg:flex">
         <InstallAppLink />{!isCollaboratorRole(user?.role_code) && <NotificationBell />}
       </div>
@@ -368,6 +403,7 @@ export default function AppNav({ currentPath, userLabel }: AppNavProps) {
       </nav> : null}
 
       <div className="hidden max-h-[calc(100vh-1.5rem)] min-h-[640px] overflow-y-auto rounded-3xl border border-slate-200 bg-white shadow-[0_12px_35px_rgba(15,23,42,0.08)] lg:sticky lg:top-3 lg:block">
+        <button type="button" aria-label={collapsed ? "Mở rộng menu" : "Thu gọn menu"} aria-expanded={!collapsed} onClick={toggleCollapsed} className="app-nav-collapse-toggle flex min-h-11 w-full items-center justify-center gap-2 border-b border-slate-200 px-3 text-sm font-semibold"><svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5 fill-none stroke-current" strokeWidth="1.8"><rect x="3" y="4" width="18" height="16" rx="2"/><path d={collapsed ? "m14 8-4 4 4 4M10 12h8" : "m10 8 4 4-4 4M6 12h8"} strokeLinecap="round" strokeLinejoin="round"/></svg>{collapsed ? null : <span>Thu gọn menu</span>}</button>
         <NavContent
           showHome={!isCollaboratorRole(user?.role_code)}
           currentPath={currentPath}
@@ -376,6 +412,7 @@ export default function AppNav({ currentPath, userLabel }: AppNavProps) {
           onLogout={performLogout}
           userLabel={userLabel}
           avatarUrl={user?.avatar_url}
+          collapsed={collapsed}
         />
       </div>
 

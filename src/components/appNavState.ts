@@ -1,5 +1,44 @@
 export type GroupKey = "work" | "planning" | "hr" | "assets" | "docs" | "admin";
 
+export type AppNavGroupKey = "work" | "hr" | "assets" | "docs" | "journalism" | "configuration";
+export type AppNavGroupItem = { id: string; href: string; label?: string; badge?: number; children?: AppNavGroupItem[] };
+export type AppNavGroup = { key: AppNavGroupKey; label: string; items: AppNavGroupItem[]; iconId: string };
+
+const APP_NAV_GROUPS: Array<{ key: AppNavGroupKey; label: string; iconId: string; ids: string[] }> = [
+  { key: "work", label: "Công việc", iconId: "tasks", ids: ["assign", "tasks", "projects", "department-plan", "evaluation-summary", "work-report", "weekly-report", "evaluations"] },
+  { key: "hr", label: "Nhân sự", iconId: "attendance", ids: ["attendance", "attendance-admin", "work-schedule", "work-schedule-leader", "work-schedule-staff", "duty-schedule", "online-work"] },
+  { key: "assets", label: "Tài sản", iconId: "assets", ids: ["my-assets", "assets", "asset-status-requests"] },
+  { key: "docs", label: "Tài liệu", iconId: "library", ids: ["library", "database"] },
+];
+
+export function groupPhase2Navigation(navigation: { primary: AppNavGroupItem[] }): AppNavGroup[] {
+  return APP_NAV_GROUPS.map((definition) => ({
+    key: definition.key,
+    label: definition.label,
+    iconId: definition.iconId,
+    items: definition.ids.filter((id) => !["work-schedule-leader", "work-schedule-staff", "duty-schedule", "online-work"].includes(id)).flatMap((id) => navigation.primary.filter((item) => item.id === id).map((item) => ({
+      ...item,
+      label: item.label ?? item.id,
+      ...(id === "work-schedule" ? { children: definition.ids.filter((childId) => ["work-schedule-leader", "work-schedule-staff", "duty-schedule", "online-work"].includes(childId)).flatMap((childId) => navigation.primary.filter((child) => child.id === childId).map((child) => ({ ...child, label: child.label ?? child.id }))) } : {}),
+    }))),
+  })).filter((group) => group.items.length > 0);
+}
+
+export const toggleAppNavGroup = (openGroup: AppNavGroupKey | null, nextGroup: AppNavGroupKey) =>
+  openGroup === nextGroup ? null : nextGroup;
+
+export function getInitialAppNavGroup(groups: AppNavGroup[], currentPath: string, isActive: (path: string, href: string) => boolean): AppNavGroupKey | null {
+  return groups.find((group) => group.items.some((item) => isActive(currentPath, item.href) || item.children?.some((child) => isActive(currentPath, child.href))))?.key ?? null;
+}
+
+export function readAppNavCollapsed(getStorage: (() => Storage | null | undefined) | Storage | null | undefined): boolean {
+  try { const storage = typeof getStorage === "function" ? getStorage() : getStorage; return storage?.getItem("thoidai.appnav.collapsed") === "true"; } catch { return false; }
+}
+
+export function writeAppNavCollapsed(storage: Storage | null | undefined, collapsed: boolean): void {
+  try { storage?.setItem("thoidai.appnav.collapsed", String(collapsed)); } catch { /* unavailable storage is harmless */ }
+}
+
 type RoleAccessPolicy = {
   modules: Array<"work" | "hr" | "assets" | "documents" | "performance" | "admin">;
   readOnly: boolean;

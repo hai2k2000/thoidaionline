@@ -976,3 +976,11 @@ main section > h3 {
 @keyframes desk-rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 .desk-rise { animation: desk-rise 420ms ease-out both; }
 @media (prefers-reduced-motion: reduce) { .desk-rise { animation: none; } }
+/* App navigation accordion and desktop rail */
+.app-nav-group-header { display: flex; min-height: 44px; width: 100%; align-items: center; gap: .625rem; border-radius: .75rem; padding: .375rem .625rem; text-align: left; }
+.app-nav-group-header:hover, .app-nav-group-header:focus-visible { background: rgb(255 247 237); }
+.app-nav-group-header-collapsed { justify-content: center; padding: 0; }
+.app-nav-tooltip { position: fixed; left: 4.75rem; z-index: 120; display: none; white-space: nowrap; border-radius: .5rem; background: rgb(15 23 42); padding: .375rem .625rem; color: white; font-size: .75rem; }
+.app-nav-group-header:hover .app-nav-tooltip, .app-nav-group-header:focus-visible .app-nav-tooltip { display: block; }
+.app-nav-rail-popover { left: 4.75rem; top: 5rem; }
+.app-nav-collapse-toggle:focus-visible, .app-nav-group-header:focus-visible { outline: 2px solid rgb(249 115 22); outline-offset: 2px; }
