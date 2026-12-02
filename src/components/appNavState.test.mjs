@@ -152,3 +152,11 @@ test("grouped items without a label keep it unset so AppNav falls back to Vietna
   const source = readFileSync(new URL("./appNavState.ts", import.meta.url), "utf8");
   assert.doesNotMatch(source, /label: item\.label \?\? item\.id/);
 });
+
+test("work-schedule children keep labels unset so AppNav shows their Vietnamese names", () => {
+  const groups = groupPhase2Navigation({ primary: [{ id: "work-schedule", href: "/work-schedule" }, { id: "work-schedule-leader", href: "/work-schedule/leadership" }, { id: "work-schedule-staff", href: "/work-schedule/staff" }, { id: "duty-schedule", href: "/duty-schedule" }, { id: "online-work", href: "/online-work" }] });
+  const schedule = groups.find((group) => group.key === "hr")?.items.find((item) => item.id === "work-schedule");
+  assert.equal(schedule?.children?.length, 4);
+  for (const child of schedule?.children ?? []) assert.equal(child.label, undefined, child.id);
+  assert.doesNotMatch(readFileSync(new URL("./appNavState.ts", import.meta.url), "utf8"), /\?\? (item|child)\.id/);
+});
