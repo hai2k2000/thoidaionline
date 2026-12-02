@@ -86,6 +86,30 @@ test("mobile shell keeps primary controls touch-friendly and context-rich", () =
   assert.match(navSource, /pb-\[env\(safe-area-inset-bottom\)\]/);
 });
 
+test("accordion groups and rail expose the required accessibility hooks", () => {
+  assert.match(navSource, /aria-expanded=\{open\}/);
+  assert.match(navSource, /role="tooltip"/);
+  assert.match(fs.readFileSync(new URL("./appNavState.ts", import.meta.url), "utf8"), /thoidai\.appnav\.collapsed/);
+});
+
+test("AppNav keeps canonical Vietnamese labels and portal rail behavior", () => {
+  assert.match(navSource, /Menu chính/);
+  assert.match(navSource, /Công việc của tôi/);
+  assert.match(navSource, /createPortal/);
+  assert.match(navSource, /role="tooltip"/);
+  assert.match(navSource, /event\.key === "Escape"/);
+  assert.doesNotMatch(navSource, /group\.items\.length/);
+  assert.match(navSource, /labels\[item\.id as keyof typeof labels\] \?\? item\.id/);
+});
+
+test("AppNav preserves the nested work schedule subgroup", () => {
+  assert.match(navSource, /item\.id === "work-schedule" && item\.children/);
+  assert.match(navSource, /work-schedule-leader/);
+  assert.match(navSource, /work-schedule-staff/);
+  assert.match(navSource, /duty-schedule/);
+  assert.match(navSource, /online-work/);
+});
+
 test("shared responsive primitives protect mobile content without changing desktop tables", () => {
   const styles = fs.readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
   assert.match(styles, /--mobile-gutter/);

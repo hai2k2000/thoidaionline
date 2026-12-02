@@ -9,7 +9,45 @@ const {
   isActive,
   isSidebarGroupVisible,
   toggleOpenGroup,
+  groupPhase2Navigation,
+  getInitialAppNavGroup,
+  readAppNavCollapsed,
+  writeAppNavCollapsed,
 } = navState;
+
+test("phase 2 ids map to the requested visible groups and empty groups are dropped", () => {
+  const grouped = groupPhase2Navigation({ primary: [
+    { id: "tasks", href: "/tasks" }, { id: "attendance", href: "/my-attendance" }, { id: "library", href: "/library" },
+  ] });
+  assert.deepEqual(grouped.map((group) => group.key), ["work", "hr", "docs"]);
+  assert.deepEqual(grouped.find((group) => group.key === "work")?.items.map((item) => item.id), ["tasks"]);
+  assert.equal(grouped.some((group) => group.key === "assets"), false);
+});
+
+test("active app-nav group opens by default and opening another closes the first", () => {
+  const grouped = groupPhase2Navigation({ primary: [{ id: "tasks", href: "/tasks" }, { id: "assets", href: "/assets" }] });
+  assert.equal(getInitialAppNavGroup(grouped, "/assets", (path, href) => path === href), "assets");
+  assert.equal(navState.toggleAppNavGroup("assets", "work"), "work");
+});
+
+test("collapsed state storage helpers tolerate throwing storage", () => {
+  const throwing = { getItem() { throw new Error("blocked"); }, setItem() { throw new Error("blocked"); } };
+  assert.equal(readAppNavCollapsed(throwing), false);
+  assert.doesNotThrow(() => writeAppNavCollapsed(throwing, true));
+  assert.equal(readAppNavCollapsed(() => { throw new Error("blocked before storage"); }), false);
+});
+
+test("work schedule remains nested under the HR group", () => {
+  const grouped = groupPhase2Navigation({ primary: [
+    { id: "work-schedule", href: "/work-schedule" },
+    { id: "work-schedule-leader", href: "/work-schedule/leadership" },
+    { id: "work-schedule-staff", href: "/work-schedule/staff" },
+    { id: "duty-schedule", href: "/duty-schedule" },
+    { id: "online-work", href: "/online-work" },
+  ] });
+  const schedule = grouped.find((group) => group.key === "hr")?.items.find((item) => item.id === "work-schedule");
+  assert.deepEqual(schedule?.children?.map((item) => item.id), ["work-schedule-leader", "work-schedule-staff", "duty-schedule", "online-work"]);
+});
 
 test("assignment and planning links live only in their required accordions", () => {
   const work = groups.find((group) => group.key === "work");
