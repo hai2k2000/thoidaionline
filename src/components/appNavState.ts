@@ -18,7 +18,7 @@ export function groupPhase2Navigation(navigation: { primary: AppNavGroupItem[] }
     iconId: definition.iconId,
     items: definition.ids.filter((id) => !["work-schedule-leader", "work-schedule-staff", "duty-schedule", "online-work"].includes(id)).flatMap((id) => navigation.primary.filter((item) => item.id === id).map((item) => ({
       ...item,
-      label: item.label ?? item.id,
+      label: item.label,
       ...(id === "work-schedule" ? { children: definition.ids.filter((childId) => ["work-schedule-leader", "work-schedule-staff", "duty-schedule", "online-work"].includes(childId)).flatMap((childId) => navigation.primary.filter((child) => child.id === childId).map((child) => ({ ...child, label: child.label ?? child.id }))) } : {}),
     }))),
   })).filter((group) => group.items.length > 0);

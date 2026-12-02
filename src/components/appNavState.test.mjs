@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -141,4 +142,13 @@ test("active-route fallback is preserved when work is not visible", () => {
   assert.equal(getInitialOpenGroup(groupsWithoutWork, "/attendance"), "hr");
   assert.equal(getInitialOpenGroup(groupsWithoutWork, "/users"), "admin");
   assert.equal(getInitialOpenGroup(groupsWithoutWork, "/profile"), null);
+});
+
+// Owner report 2026-12-02: grouped menu showed raw ids ("attendance", "work-schedule").
+test("grouped items without a label keep it unset so AppNav falls back to Vietnamese names", () => {
+  const groups = groupPhase2Navigation({ primary: [{ id: "attendance", href: "/my-attendance" }, { id: "attendance-admin", href: "/attendance" }, { id: "work-schedule", href: "/work-schedule" }] });
+  const hr = groups.find((group) => group.key === "hr");
+  for (const item of hr?.items ?? []) assert.equal(item.label, undefined, item.id);
+  const source = readFileSync(new URL("./appNavState.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(source, /label: item\.label \?\? item\.id/);
 });
