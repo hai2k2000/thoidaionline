@@ -13,7 +13,7 @@ test("anomaly route enforces manager access and input limits", () => {
 
 test("anomaly route is read-only, department scoped, and FK hinted", () => {
   assert.doesNotMatch(source, /\.(?:insert|update|delete|rpc)\s*\(/);
-  assert.match(source, /access\.orgScope === "department"/);
+  assert.match(source, /resolveAnomalyStaffScope\(/);
   assert.doesNotMatch(source, /(?<![:!])staff_users\s*\(/);
   assert.match(source, /departments!staff_users_department_id_fkey/);
 });

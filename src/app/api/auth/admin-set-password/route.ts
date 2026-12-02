@@ -44,11 +44,11 @@ export async function POST(request: Request) {
     newPassword?: unknown;
     confirmPassword?: unknown;
   } | null;
-  const userId = typeof body?.userId === "string" ? body.userId.trim() : "";
+  const userId = typeof body?.userId === "string" ? body.userId.trim().toLowerCase() : "";
   const newPassword = typeof body?.newPassword === "string" ? body.newPassword : "";
   const confirmPassword = typeof body?.confirmPassword === "string" ? body.confirmPassword : "";
   if (!UUID_PATTERN.test(userId)) return json({ ok: false, code: "invalid_request", error: messages.invalid_request }, 400);
-  if (actor.id === userId) return json({ ok: false, code: "self_reset_forbidden", error: messages.self_reset_forbidden }, 409);
+  if (actor.id.toLowerCase() === userId) return json({ ok: false, code: "self_reset_forbidden", error: messages.self_reset_forbidden }, 409);
   if (newPassword !== confirmPassword) return json({ ok: false, code: "password_mismatch", error: messages.password_mismatch }, 400);
   if (getPasswordPolicyError(newPassword)) return json({ ok: false, code: "weak_password", error: messages.weak_password }, 400);
 

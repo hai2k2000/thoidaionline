@@ -122,7 +122,7 @@ test("session reads cannot overwrite remembered cookies; logout and password rev
 });
 
 
-test("logout revokes an in-flight remembered renewal without changing ordinary logout", async () => {
+test("logout revokes remembered and ordinary sessions", async () => {
   const previous = process.env.SESSION_SECRET;
   process.env.SESSION_SECRET = "remember-login-local-test-secret-32-characters";
   const now = Math.floor(Date.now() / 1000);
@@ -146,7 +146,7 @@ test("logout revokes an in-flight remembered renewal without changing ordinary l
     assert.notEqual(tokens.verifySignedSessionToken({ token: late, secret: process.env.SESSION_SECRET }).sessionVersion, version);
     remember = false;
     await route.POST();
-    assert.equal(version, 4);
+    assert.equal(version, 5);
   } finally {
     if (previous === undefined) delete process.env.SESSION_SECRET;
     else process.env.SESSION_SECRET = previous;

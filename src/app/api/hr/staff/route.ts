@@ -16,8 +16,8 @@ const json = (body: unknown, init?: ResponseInit) => NextResponse.json(body, {
   headers: NO_STORE_HEADERS,
 });
 
-const canViewAllStaff = (roleCode: string, canEditAllTasks: boolean) =>
-  canEditAllTasks || [
+const canViewAllStaff = (roleCode: string) =>
+  [
     "admin",
     "tong_bien_tap",
     "tbt_read_only",
@@ -32,7 +32,7 @@ export async function GET(request: Request) {
   if (!actor) return json({ error: "Không có quyền." }, { status: 403 });
 
   const requestedUserId = new URL(request.url).searchParams.get("user_id")?.trim() ?? "";
-  const canViewAll = canViewAllStaff(actor.role_code, actor.permissions.can_edit_all_tasks);
+  const canViewAll = canViewAllStaff(actor.role_code);
   if (requestedUserId && requestedUserId !== actor.id && !canViewAll) {
     return json({ error: "Không có quyền xem nhân sự này." }, { status: 403 });
   }

@@ -5,7 +5,7 @@ import { logServerAudit } from "@/lib/serverAudit";
 
 const NO_STORE = { "Cache-Control": "private, no-store, no-cache, max-age=0, must-revalidate" };
 const json = (body: unknown, init?: ResponseInit) => NextResponse.json(body, { ...init, headers: NO_STORE });
-const canViewAll = (actor: { role_code: string; permissions: { can_edit_all_tasks: boolean } }) => actor.permissions.can_edit_all_tasks || ["admin", "tong_bien_tap", "tbt_read_only", "pho_tong_bien_tap", "phu_trach_phong_tri_su", "phu_trach_phong_phong_vien", "phu_trach_phong_bien_tap"].includes(actor.role_code);
+const canViewAll = (actor: { role_code: string }) => ["admin", "tong_bien_tap", "tbt_read_only", "pho_tong_bien_tap", "phu_trach_phong_tri_su", "phu_trach_phong_phong_vien", "phu_trach_phong_bien_tap"].includes(actor.role_code);
 const canEdit = (roleCode: string) => roleCode !== "tbt_read_only" && roleCode !== "tong_bien_tap";
 
 export async function GET(request: Request) {

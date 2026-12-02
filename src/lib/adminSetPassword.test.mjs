@@ -23,7 +23,7 @@ test("route orders same-origin, session, exact admin authorization before input/
   const role = route.indexOf('actor.role_code !== "admin"');
   const body = route.indexOf("request.json()");
   assert.ok(origin >= 0 && origin < session && session < role && role < body);
-  assert.match(route, /actor\.id\s*===\s*userId/);
+  assert.match(route, /actor\.id\.toLowerCase\(\)\s*===\s*userId/);
   assert.match(route, /password_reset_attempts/);
   assert.match(route, /hashResetFingerprint/);
   assert.match(route, /Cache-Control["']:\s*["']private, no-store/);

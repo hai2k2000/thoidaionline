@@ -12,7 +12,8 @@ const shell = read("../components/WorkSchedulePageShell.tsx");
 const navigation = read("../components/phase2Navigation.ts");
 
 test("authenticated employees can view shared plans, with optional own-only compatibility", () => {
-  assert.match(route, /params\.get\("scope"\) === "self" \? guard\.actor\.id : undefined/);
+  assert.match(route, /listOrganization\(from, to\)/);
+  assert.match(route, /listPersonal\(from, to, guard\.actor\.id\)/);
   assert.match(repository, /\.contains\("participant_ids", \[participantId\]\)/);
 });
 
