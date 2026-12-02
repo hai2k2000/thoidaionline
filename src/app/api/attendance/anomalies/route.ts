@@ -5,6 +5,7 @@ import { serverSupabase } from "@/lib/serverSupabase";
 import { isAttendanceListedStaff, roleCodeFromRelation } from "@/lib/attendanceVisibility.mjs";
 import { detectAttendanceAnomalies } from "@/lib/attendanceAnomalies.mjs";
 import { writeXlsx } from "@/lib/xlsxWriter.mjs";
+import { resolveAnomalyStaffScope } from "@/lib/attendanceAccessCore.mjs";
 
 const PAGE_SIZE = 500;
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
@@ -36,8 +37,8 @@ export async function GET(request: Request) {
   const staffResult = await staffQuery;
   if (staffResult.error) return apiError("operation_failed", 500);
   const staffRows = (staffResult.data ?? []) as Array<{ id: string; full_name: string; attendance_exempt?: boolean; department_id?: string | null; roles?: unknown; job_titles?: { code?: string | null } | { code?: string | null }[] | null; departments?: { name: string } | { name: string }[] | null }>;
-  const departmentScope = access.orgScope === "department";
-  const staff = staffRows.filter((row) => (!departmentScope || row.department_id === guard.actor.department_id) && isAttendanceListedStaff({ ...row, jobTitleCode: roleCodeFromRelation(row.job_titles), roleCode: roleCodeFromRelation(row.roles) })).map((row) => ({ id: row.id, full_name: row.full_name, department_name: Array.isArray(row.departments) ? row.departments[0]?.name : row.departments?.name }));
+  const staffScope = resolveAnomalyStaffScope({ orgScope: access.orgScope, departmentId: guard.actor.department_id });
+  const staff = staffRows.filter((row) => (staffScope === "all" || (staffScope === "department" ? row.department_id === guard.actor.department_id : row.id === guard.actor.id)) && isAttendanceListedStaff({ ...row, jobTitleCode: roleCodeFromRelation(row.job_titles), roleCode: roleCodeFromRelation(row.roles) })).map((row) => ({ id: row.id, full_name: row.full_name, department_name: Array.isArray(row.departments) ? row.departments[0]?.name : row.departments?.name }));
   const staffIds = staff.map((row) => row.id);
   if (!staffIds.length) return apiJson({ from, to, threshold, findings: [], pairSummary: [], counts: { high: 0, medium: 0, low: 0, byType: {} } });
   const logsQuery = serverSupabase.from("attendance_logs").select("user_id,work_date,check_in,check_out").gte("work_date", from).lte("work_date", to).in("user_id", staffIds);

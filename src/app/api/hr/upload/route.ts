@@ -23,8 +23,8 @@ const json = (body: unknown, status = 200) => NextResponse.json(body, {
   headers: { "Cache-Control": "private, no-store" },
 });
 
-const canViewAllStaff = (roleCode: string, canEditAllTasks: boolean) =>
-  canEditAllTasks || [
+const canViewAllStaff = (roleCode: string) =>
+  [
     "admin",
     "tong_bien_tap",
     "tbt_read_only",
@@ -46,7 +46,7 @@ export async function POST(req: Request) {
     const userId = String(form.get("userId") || "").trim();
 
     if (!(file instanceof File) || !userId) return json({ error: "Thiếu file upload hoặc userId." }, 400);
-    if (userId !== actor.id && !canViewAllStaff(actor.role_code, actor.permissions.can_edit_all_tasks)) {
+    if (userId !== actor.id && !canViewAllStaff(actor.role_code)) {
       return json({ error: "Không có quyền cập nhật hồ sơ này." }, 403);
     }
 
@@ -82,7 +82,7 @@ export async function GET(req: Request) {
   const params = new URL(req.url).searchParams;
   const userId = params.get("userId")?.trim() || "";
   const fileName = params.get("file")?.trim() || "";
-  if (!asUuid(userId) || !fileName || userId !== actor.id && !canViewAllStaff(actor.role_code, actor.permissions.can_edit_all_tasks)) {
+  if (!asUuid(userId) || !fileName || userId !== actor.id && !canViewAllStaff(actor.role_code)) {
     return json({ error: "Không có quyền xem tệp này." }, 403);
   }
   const base = path.basename(fileName);

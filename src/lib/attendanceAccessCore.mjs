@@ -5,3 +5,8 @@ export function resolveAttendanceAccessFromScopes(scopes) {
     canManage: (scopes["attendance.manage"] ?? []).length > 0,
   };
 }
+
+export function resolveAnomalyStaffScope({ orgScope, departmentId }) {
+  if (orgScope === "all") return "all";
+  return departmentId ? "department" : "self";
+}
