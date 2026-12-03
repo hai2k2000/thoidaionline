@@ -129,6 +129,7 @@ assert.deepEqual(readFileSync(join(root, "MIGRATION_REFERENCE"), "utf8").trim().
   "supabase/migrations/20261127150000_database_management_v1_category_editors.sql",
   "supabase/migrations/20261130100000_database_management_v1_search_fold_relevance.sql",
   "supabase/migrations/20261130120000_database_management_v1_search_all_fields.sql",
+  "supabase/migrations/20261203100000_database_management_v1_thanh_toan_phu_trach.sql",
 ], "artifact migration mismatch");
 const releaseMeta = readFileSync(join(root, ".release-meta"), "utf8");
 assert.match(releaseMeta, /protection=managed/);
