@@ -7,8 +7,8 @@ const read = (name) => readFileSync(new URL(`./${name}`, import.meta.url), "utf8
 test("dirty detail state does not silently discard edits", () => {
   const source = read("DepartmentPlanItemDialog.tsx");
   assert.match(source, /const dirty = useMemo/);
-  assert.match(source, /if \(!dirty \|\| window\.confirm/);
-  assert.match(source, /if \(dirty && !window\.confirm/);
+  assert.match(source, /if \(!dirty \|\| await requestConfirmation\(/);
+  assert.match(source, /if \(dirty && !await requestConfirmation\(/);
 });
 
 test("outside-period due date remains a warning", () => {

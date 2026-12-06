@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
+import { registerHooks } from "node:module";
 import JSZip from "jszip";
 import { getDepartmentPlanPeriod } from "./departmentPlanPeriod.ts";
-import { departmentPlanDocxFilename, exportDepartmentPlanDocx } from "./departmentPlanDocxExport.ts";
+
+// "server-only" is resolved by Next.js at build time; under plain node it is an empty marker module.
+registerHooks({ resolve: (specifier, context, next) => specifier === "server-only" ? { url: "data:text/javascript,", shortCircuit: true } : next(specifier, context) });
+const { departmentPlanDocxFilename, exportDepartmentPlanDocx } = await import("./departmentPlanDocxExport.ts");
 
 const item = (overrides = {}) => ({
   id: crypto.randomUUID(),

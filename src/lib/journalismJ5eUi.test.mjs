@@ -40,8 +40,9 @@ test("J5E Task Center keeps Topic and Series filters URL-driven and journalism-o
   const shell = read("../components/TaskCenterShell.tsx");
   const filters = read("./taskFilters.mjs");
   assert.match(page, /listJournalismStructureFilters/);
-  assert.match(shell, /name="topicId"/);
-  assert.match(shell, /name="seriesId"/);
+  assert.match(shell, /\["topicId", journalismLabels\.topic, journalismTopics\]/);
+  assert.match(shell, /\["seriesId", journalismLabels\.series, journalismSeries\]/);
+  assert.match(shell, /Object\.entries\(extra\)\.map\(\(\[name, value\]\) => <input key=\{name\} type="hidden" name=\{name\}/);
   assert.match(filters, /parsedTopicId \|\| parsedSeriesId/);
   assert.match(filters, /topicId = null/);
   assert.match(filters, /seriesId = null/);

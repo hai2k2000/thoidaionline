@@ -44,7 +44,7 @@ test("draft, completion, history, Word export, and Personal Plan proposal flow a
   assert.match(component, /Lưu nháp/);
   assert.match(component, /Hoàn thành báo cáo/);
   assert.match(component, /Xuất Word/);
-  assert.match(component, /window\.confirm/);
+  assert.match(component, /await requestConfirmation\(/);
   assert.match(component, /\/api\/reports\/weekly/);
   assert.match(component, /\/api\/reports\/weekly\/complete/);
   assert.match(component, /\/api\/work-schedule\/personal/);

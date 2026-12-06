@@ -18,7 +18,7 @@ test("Phase 5 task detail is server-scoped and keeps secondary content in the ri
   assert.match(shell, /<section aria-label="Tổng quan"/);
   assert.match(shell, /<Section title="Yêu cầu công việc">/);
   assert.match(shell, /<Section title="Chấm điểm hoàn thành">/);
-  assert.match(shell, /<summary className="sticky [^"]*">Lịch sử/);
+  assert.match(shell, /<summary className="[^"]*\bsticky [^"]*">Lịch sử/);
 });
 
 test("structured progress and workflow controls never use progress percent", () => {
@@ -62,11 +62,11 @@ test("private attachments stream through the server task route", () => {
   assert.doesNotMatch(wiring + factory, /signPrivateAttachment/);
   assert.match(factory, /deps\.downloadPrivateAttachment\(metadata\.storage_path/);
   assert.match(factory, /import \{ taskAttachmentHeaders, taskAttachmentRange \} from "\.\/taskAttachmentResponse\.mjs"/);
-  assert.match(factory, /const headers = taskAttachmentHeaders\(metadata\)/);
+  assert.match(factory, /const headers = taskAttachmentHeaders\(metadata, /);
   assert.match(factory, /new Response\(data\.stream\(\), \{ status: range \? 206 : 200, headers \}\)/);
   assert.match(factory, /await deps\.removePrivateAttachment\(storagePath\)/);
   assert.match(repository, /\.eq\("task_id", taskId\)\.eq\("id", attachmentId\)\.is\("deleted_at", null\)\.maybeSingle\(\)/);
-  assert.match(shell, /window\.open\(`\/api\/tasks\/\$\{task\.id\}\/attachments\/\$\{id\}`/);
+  assert.match(shell, /window\.open\(`\/api\/tasks\/\$\{task\.id\}\/attachments\/\$\{id\}\?disposition=attachment`/);
 });
 
 test("Phase 5 migration is additive, audited and creates a private bucket", () => {

@@ -9,7 +9,6 @@ const routeFiles = {
   "/tasks/active": "../app/tasks/active/page.tsx",
   "/tasks/pending-review": "../app/tasks/pending-review/page.tsx",
   "/tasks/done": "../app/tasks/done/page.tsx",
-  "/my-tasks": "../app/my-tasks/page.tsx",
   "/planning": "../app/planning/page.tsx",
   "/performance": "../app/performance/page.tsx",
 };
