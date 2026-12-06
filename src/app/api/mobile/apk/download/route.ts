@@ -1,4 +1,5 @@
 import { Readable } from "node:stream";
+import { contentDisposition } from "@/lib/contentDisposition.mjs";
 import { requireReadActor } from "@/lib/serverApi";
 import { MOBILE_APK_NOT_FOUND, mobileApkDirectory, openApkFile, readApkManifest } from "@/lib/mobileApk.mjs";
 
@@ -14,7 +15,7 @@ export async function GET() {
     const stream = Readable.toWeb(handle.createReadStream({ autoClose: true })) as ReadableStream<Uint8Array>;
     return new Response(stream, { headers: {
       "Content-Type": "application/vnd.android.package-archive",
-      "Content-Disposition": `attachment; filename="${manifest.fileName}"`,
+      "Content-Disposition": contentDisposition(manifest.fileName),
       "Content-Length": String(manifest.size),
       "Cache-Control": "private, no-store",
       "X-Content-Type-Options": "nosniff",

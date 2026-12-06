@@ -25,7 +25,9 @@ test("notification repository covers assignments deadlines comments and changes"
 test("AppNav renders the notification bell with unread and read controls", () => {
   const nav = read("../components/AppNav.tsx");
   const bell = read("../components/NotificationBell.tsx");
-  assert.equal((nav.match(/<NotificationBell \/>/g) ?? []).length, 1);
+  // One bell in the desktop header, one in the mobile header; both hidden for collaborators.
+  assert.equal((nav.match(/\{!isCollaboratorRole\(user\?\.role_code\) && <NotificationBell \/>\}/g) ?? []).length, 2);
+  assert.equal((nav.match(/<NotificationBell \/>/g) ?? []).length, 2);
   assert.match(bell, /unreadCount/);
   assert.match(bell, /Đánh dấu tất cả đã đọc/);
   assert.match(bell, /setInterval\(load, 60000\)/);

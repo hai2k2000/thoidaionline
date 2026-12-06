@@ -9,6 +9,7 @@ const restoreRoute = read("../../app/api/database/records/[id]/restore/route.ts"
 const recordRoute = read("../../app/api/database/records/[id]/route.ts");
 const uploadRoute = read("../../app/api/database/records/[id]/files/route.ts");
 const fileRoute = read("../../app/api/database/records/[id]/files/[fileId]/route.ts");
+const fileHeaders = read("../fileResponseHeaders.mjs");
 const page = read("../../app/database/records/[id]/page.tsx");
 const migration = read("../../../supabase/migrations/20261031100000_database_management_v1_p2_search_hardening.sql");
 const revert = read("../../../scripts/production/database-management-p2-search-hardening-revert.sql");
@@ -30,8 +31,9 @@ test("P2 audit, file deletion, MIME and UI contracts exist", () => {
   assert.match(uploadRoute, /databaseRecordFileType/);
   assert.doesNotMatch(uploadRoute, /mime_type:\s*file\.type/);
   assert.match(uploadRoute, /unsupported_file_type[\s\S]*415/);
-  assert.match(fileRoute, /X-Content-Type-Options.*nosniff/);
-  assert.match(fileRoute, /filename\*=UTF-8''/);
+  assert.match(fileRoute, /fileResponseHeaders\(\{ fileName: file\.original_name, mimeType: file\.mime_type \}/);
+  assert.match(fileHeaders, /'X-Content-Type-Options': 'nosniff'/);
+  assert.match(fileHeaders, /contentDisposition\(fileName/);
   assert.match(fileRoute, /export async function DELETE/);
   assert.match(fileRoute, /deleteDatabaseRecordFile/);
   assert.match(page, /deleteFile/);

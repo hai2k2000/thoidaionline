@@ -56,7 +56,7 @@ test("record detail exposes delete and restore controls from API capabilities", 
   assert.match(detail, /canRestore\?: boolean/);
   assert.match(detail, /Xóa hồ sơ/);
   assert.match(detail, /Khôi phục hồ sơ/);
-  assert.match(detail, /window\.confirm/);
+  assert.match(detail, /requestConfirmation\(/);
 });
 
 test("record detail keeps hidden fields only when legacy metadata has a value", () => {

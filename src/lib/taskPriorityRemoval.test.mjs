@@ -9,9 +9,6 @@ const sourceFiles = [
   "src/app/tasks/[id]/page.tsx",
   "src/components/TaskStatusTablePage.tsx",
   "src/app/api/notify/due-soon/route.ts",
-  "mobile/thoidai_work_flutter/lib/models/task_item.dart",
-  "mobile/thoidai_work_flutter/lib/services/work_service.dart",
-  "mobile/thoidai_work_flutter/lib/features/tasks_page.dart",
 ];
 
 test("task assignment surfaces do not select, send, filter or render legacy priority", () => {

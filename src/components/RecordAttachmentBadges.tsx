@@ -17,7 +17,7 @@ export function AttachmentBadges({ value }: { value: Summary }) {
   if (!value) return null;
   const kinds = (["files", "images", "links"] as const).filter((kind) => value[kind] > 0);
   if (!kinds.length) return null;
-  return <span className="ml-2 inline-flex gap-1 align-middle">{kinds.map((kind) => <span key={kind} title={`${value[kind]} ${labels[kind]}`} aria-label={`${value[kind]} ${labels[kind]}`} className={`inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[11px] font-bold ${tones[kind]}`}><svg aria-hidden="true" viewBox="0 0 24 24" className="h-3.5 w-3.5 fill-none stroke-current" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">{icons[kind]}</svg>{value[kind]}</span>)}</span>;
+  return <span className="ml-2 inline-flex gap-1 align-middle">{kinds.map((kind) => <span key={kind} title={`${value[kind]} ${labels[kind]}`} aria-label={`${value[kind]} ${labels[kind]}`} className={`inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-xs font-bold ${tones[kind]}`}><svg aria-hidden="true" viewBox="0 0 24 24" className="h-3.5 w-3.5 fill-none stroke-current" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">{icons[kind]}</svg>{value[kind]}</span>)}</span>;
 }
 
 export const rememberRecordListUrl = (url: string) => saveRecordListUrl(url);

@@ -96,7 +96,7 @@ export default function RecordQuickView({ recordId, query = "", onClose }: { rec
       </div>
       <footer className="flex flex-wrap justify-end gap-2 border-t px-4 py-3 sm:px-5">
         <button type="button" onClick={onClose} className="min-h-11 rounded-lg border px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50">Đóng</button>
-        <Link href={recordDetailHref(recordId, query)} className="inline-flex min-h-11 items-center rounded-lg bg-orange-600 px-4 text-sm font-semibold text-white hover:bg-orange-700">Mở trang chi tiết</Link>
+        <Link href={recordDetailHref(recordId, query)} className="inline-flex min-h-11 items-center rounded-lg bg-orange-700 px-4 text-sm font-semibold text-white hover:bg-orange-800">Mở trang chi tiết</Link>
       </footer>
     </div>
   </div>;

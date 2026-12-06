@@ -90,6 +90,7 @@ const cardCode = compile("../../components/mobile/MobileCardList.tsx");
 const link = ({ href, children, ...props }) => React.createElement("a", { href, ...props }, children);
 const cardExports = {};
 new Function("require", "exports", cardCode)((name) => name === "next/link" ? { __esModule: true, default: link } : require(name), cardExports);
+const isSelectAll = (node) => node.type === "input" && node.props.type === "checkbox" && node.props["aria-label"] === "Chọn tất cả hồ sơ trên trang";
 const deferred = () => { let resolve; const promise = new Promise((done) => { resolve = done; }); return { promise, resolve }; };
 const text = (node) => node == null || typeof node === "boolean" ? "" : Array.isArray(node) ? node.map(text).join("") : typeof node === "object" ? text(node.props?.children) : String(node);
 const nodes = (node, predicate) => {
@@ -136,14 +137,14 @@ function pageHarness({ rows = [item("a"), item("b", { status: "draft" })], searc
     "next/navigation": { useRouter: () => router, useSearchParams: () => params },
     "next/link": { __esModule: true, default: link },
     "@/lib/auth": { useAuth: () => auth },
-    "@/components/ConfirmDialog": { useConfirm: () => async (options) => { confirmations.push(options); return confirm(options); } },
+    "@/components/ConfirmDialog": { useConfirm: () => async (options) => { confirmations.push(options); return confirm(options); }, usePromptDialog: () => async () => null },
     "@/components/mobile/MobileCardList": cardExports,
   };
   const exports = {};
   new Function("require", "exports", "fetch", "setTimeout", "clearTimeout", pageCode)((name) => {
     if (deps[name]) return deps[name];
     if (name.startsWith("@/lib/")) return require(fileURLToPath(new URL(`../${name.slice("@/lib/".length)}`, import.meta.url)));
-    if (name.startsWith("@/components/")) return { __esModule: true, default: () => null, EmptyState: () => null, ErrorState: () => null, LoadingState: () => null };
+    if (name.startsWith("@/components/")) return { __esModule: true, default: () => null, EmptyState: () => null, ErrorState: () => null, LoadingState: () => null, AttachmentBadges: () => null, rememberRecordListUrl: () => {} };
     return require(name);
   }, exports, fetch, () => 1, () => {});
   const Content = exports.default().props.children.type;
@@ -178,10 +179,10 @@ test("mobile footer is outside link; desktop controls align and do not navigate 
   assert.ok(!renderToStaticMarkup(cards[1]).includes('type="checkbox"'));
   const headers = app.find((node) => node.type === "th");
   const rows = app.find((node) => node.type === "tr" && node.props.role === "link");
-  assert.equal(headers.length, 6);
-  assert.equal(text(headers[0]), "Duyệt");
+  assert.equal(headers.length, 7);
+  assert.equal(text(headers[0]), "Tất cả");
   for (const row of rows) assert.equal(nodes(row, (node) => node.type === "td").length, headers.length);
-  assert.equal(nodes(rows[1], (node) => node.type === "input" || node.type === "button").length, 0);
+  assert.equal(nodes(rows[1], (node) => node.type === "input" || (node.type === "button" && text(node) === "Duyệt")).length, 0);
   const wrapper = nodes(rows[0], (node) => node.type === "div" && node.props.onKeyDown)[0];
   for (const type of ["input", "button"]) {
     const target = { closest: () => ({ tagName: type }) }, currentTarget = {};
@@ -255,7 +256,7 @@ test("other statuses suppress approval even if listed data is pending, and queue
     const app = pageHarness({ search: `status=${status}` });
     await app.flush();
     assert.equal(app.find((node) => node.type === "button" && text(node) === "Duyệt").length, 0);
-    assert.equal(app.find((node) => node.type === "th").length, 5);
+    assert.equal(app.find((node) => node.type === "th").length, 6);
     app.close();
   }
   for (const queue of [async () => Response.json({}, { status: 500 }), async () => { throw new Error("offline"); }]) {
@@ -271,16 +272,16 @@ test("bulk confirmation caps names at ten, reports replay success and clears sel
   const rows = Array.from({ length: 12 }, (_, index) => item(String(index + 1)));
   const app = pageHarness({ rows });
   await app.flush();
-  const selectAll = () => app.find((node) => node.type === "input" && node.props.type === "checkbox" && !node.props["aria-label"])[0];
+  const selectAll = () => app.find(isSelectAll)[0];
   selectAll().props.onChange(); await app.flush();
-  assert.match(text(app.tree), /Duyệt đã chọn \(12\)/);
+  assert.match(text(app.tree), /Duyệt \(12\)/);
   app.navigate("page=2"); await app.flush();
   assert.equal(selectAll().props.checked, false);
   selectAll().props.onChange(); await app.flush();
   app.navigate("q=filtered"); await app.flush();
   assert.equal(selectAll().props.checked, false);
   selectAll().props.onChange(); await app.flush();
-  app.find((node) => node.type === "button" && text(node) === "Duyệt đã chọn (12)")[0].props.onClick();
+  app.find((node) => node.type === "button" && text(node) === "Duyệt (12)")[0].props.onClick();
   await app.flush();
   assert.equal(app.confirmations.length, 1);
   assert.match(app.confirmations[0].title, /12/);
@@ -296,8 +297,8 @@ test("bulk confirmation caps names at ten, reports replay success and clears sel
 test("workflow failures use HTTP status and error code mapping and do not stop the remaining batch", async () => {
   const app = pageHarness({ rows: [item("a"), item("b")], workflow: ({ url }) => url.pathname.includes("/a/") ? Response.json({ error: "self_approval_forbidden" }, { status: 403 }) : Response.json({ result: { replayed: true } }) });
   await app.flush();
-  app.find((node) => node.type === "input" && node.props.type === "checkbox" && !node.props["aria-label"])[0].props.onChange(); await app.flush();
-  app.find((node) => node.type === "button" && text(node) === "Duyệt đã chọn (2)")[0].props.onClick(); await app.flush();
+  app.find(isSelectAll)[0].props.onChange(); await app.flush();
+  app.find((node) => node.type === "button" && text(node) === "Duyệt (2)")[0].props.onClick(); await app.flush();
   assert.match(text(app.tree), /Đã duyệt 1 hồ sơ.*HS-a: Không thể tự phê duyệt hồ sơ của mình/);
   app.close();
 });
