@@ -156,3 +156,8 @@ test("icon-only buttons and the active nav link do not get the hover lift", () =
   assert.match(nav, /key=\{child\.id\}[^>]*aria-current=\{isNavigationActive\(currentPath, child\.href\)/);
   assert.match(nav, /onClose\(\); onNavigate\(\); \}\} aria-current=\{isNavigationActive\(currentPath, item\.href\)/);
 });
+
+test("any bordered rounded content block gets the card frame, overlays excluded", () => {
+  assert.match(globals, /:where\(div, section, article, form, aside, li, details\):where\(\.rounded-xl, \.rounded-2xl, \.rounded-3xl\):where\(\.border\)/);
+  assert.match(globals, /\.border-dashed, \[role="dialog"\]/);
+});
