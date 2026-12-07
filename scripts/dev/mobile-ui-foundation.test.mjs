@@ -161,3 +161,10 @@ test("any bordered rounded content block gets the card frame, overlays excluded"
   assert.match(globals, /:where\(div, section, article, form, aside, li, details\):where\(\.rounded-xl, \.rounded-2xl, \.rounded-3xl\):where\(\.border\)/);
   assert.match(globals, /\.border-dashed, \[role="dialog"\]/);
 });
+
+test("left menu items and table rows rise on hover, pointer devices only", () => {
+  assert.match(globals, /\[data-app-navigation\] :where\(a\[class\*="rounded"\], summary\[class\*="rounded"\], \.app-nav-group-header\):hover/);
+  assert.match(globals, /translateX\(3px\)/);
+  assert.match(globals, /table tbody tr:hover > td:first-child \{\s*box-shadow: inset 3px 0 0 #f97316/);
+  assert.doesNotMatch(globals, /:not\(table button\)/);
+});
