@@ -29,11 +29,11 @@ const protectedFilterBlock = `/* Keep each filter as an explicit flex item so po
 
 // Since 64f0fe6 the card rule no longer sets position itself; a :not(.fixed, .absolute, …)
 // companion rule does, so floating panels keep their own positioning.
-const protectedPanelRule = `:where(.rounded-xl.border.bg-white, .rounded-2xl.border.bg-white, .rounded-lg.border.bg-white) {
-  border-color: #e2e8f0 !important;
+const protectedPanelRule = `:where(.rounded-xl.border.bg-white, .rounded-2xl.border.bg-white, .rounded-lg.border.bg-white, .rounded-xl.border.bg-surface, .rounded-2xl.border.bg-surface, .rounded-lg.border.bg-surface, .rounded-xl.border.border-border.bg-surface, .rounded-2xl.border.border-border.bg-surface, .rounded-lg.border.border-border.bg-surface) {
+  border-color: var(--border-strong) !important;
   border-width: 1px;
   background: #ffffff !important;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+  box-shadow: var(--shadow-card);
 }`;
 
 test("globals exposes the mobile foundation tokens", () => {
@@ -99,6 +99,15 @@ test("globals avoids transition all and keeps touch-friendly mobile selectors", 
   assert.match(read("src/components/HelpBot.tsx"), /mobile-fab-offset/);
 });
 
+test("shared hover controls are desktop-only, reduced-motion safe, and exclude navigation", () => {
+  assert.match(globals, /@media \(hover: hover\) and \(pointer: fine\)/);
+  assert.match(globals, /@media \(prefers-reduced-motion: reduce\)[\s\S]*?transform: none;/);
+  assert.match(globals, /\.reduce-motion[\s\S]*?transform: none;/);
+  assert.match(globals, /:not\(\.mobile-bottom-item\)/);
+  assert.match(globals, /:not\(\[data-app-navigation\] \*\)/);
+  assert.match(globals, /@media print[\s\S]*?box-shadow: none !important;[\s\S]*?transform: none !important;/);
+});
+
 test("protected layout blocks remain byte-identical", () => {
   // Git stores LF; Windows checkouts may use CRLF. No other bytes are normalized.
   const normalized = globals.replaceAll("\r\n", "\n");
@@ -106,11 +115,11 @@ test("protected layout blocks remain byte-identical", () => {
   const filterStart = normalized.indexOf("/* Keep each filter");
   const filter = normalized.slice(filterStart, filterStart + protectedFilterBlock.length);
   assert.equal(filter, protectedFilterBlock);
-  const panel = normalized.match(/:where\(\.rounded-xl\.border\.bg-white, \.rounded-2xl\.border\.bg-white, \.rounded-lg\.border\.bg-white\) \{[^}]*\}/)[0];
+  const panel = normalized.match(/:where\(\.rounded-xl\.border\.bg-white,[\s\S]*?\.rounded-lg\.border\.border-border\.bg-surface\) \{[^}]*\}/)[0];
   assert.equal(panel, protectedPanelRule);
   const precedingCss = normalized.slice(0, normalized.indexOf(protectedPanelRule)).replace(/\/\*[\s\S]*?\*\//g, "");
   assert.equal([...precedingCss].reduce((depth, char) => depth + (char === "{" ? 1 : char === "}" ? -1 : 0), 0), 0, "Panel rule must stay unlayered");
-  assert.match(normalized, /:where\(\.rounded-xl\.border\.bg-white, \.rounded-2xl\.border\.bg-white, \.rounded-lg\.border\.bg-white\):not\(\.fixed, \.absolute, \.sticky[^)]*\) \{\n  position: relative;\n\}/);
+  assert.match(normalized, /:where\(\.rounded-xl\.border\.bg-white,[\s\S]*?\.rounded-lg\.border\.border-border\.bg-surface\):not\(\.fixed, \.absolute, \.sticky[^)]*\) \{\n  position: relative;\n\}/);
   assert.match(globals, /main h1 \{ font-size: 1\.25rem; line-height: 1\.3; \}/);
 });
 
