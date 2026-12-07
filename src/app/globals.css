@@ -11,6 +11,7 @@
   --surface: #ffffff;
   --surface-muted: #fff7ed;
   --border: #fed7aa;
+  --border-strong: #d9c7b8;
   --text: #3a2b31;
   --text-muted: #64748b;
   --success: #15803d;
@@ -27,6 +28,8 @@
   --table-header-surface: #fff7ed;
   --table-header-surface-strong: #ffedd5;
   --table-border: #fed7aa;
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.08), 0 6px 18px -8px rgba(15, 23, 42, 0.18);
+  --shadow-card-hover: 0 6px 16px -4px rgba(15, 23, 42, 0.24);
   --mobile-gutter: 0.875rem;
 }
 
@@ -261,11 +264,14 @@ button, a, summary {
 }
 
 button,
+summary,
+a[class*="rounded"],
+[role="button"],
 select,
 input,
 textarea {
   /* Avoid animating control dimensions when responsive layouts change. */
-  transition-property: color, background-color, border-color, box-shadow;
+  transition-property: color, background-color, border-color, box-shadow, transform, filter;
   transition-duration: 0.18s;
   transition-timing-function: ease;
 }
@@ -289,12 +295,71 @@ textarea:focus {
   outline-offset: 2px;
 }
 
-button[type="submit"]:hover {
-  transform: translateY(-1px);
+@media (hover: hover) and (pointer: fine) {
+  :where(
+    button:not(:disabled):not([aria-disabled="true"]),
+    summary,
+    [role="button"],
+    a[class*="rounded"][class*="bg-"],
+    a[class*="rounded"][class*="border"]
+  ):not(.app-nav-group-header):not(.app-nav-collapse-toggle):not(.mobile-bottom-item):not([data-close-button]):not([data-icon-button]):not([role="tab"]):not([role="checkbox"]):not([role="radio"]):not(table button):not([data-app-navigation] *):not([data-app-nav-popover] *) {
+    transition-property: color, background-color, border-color, box-shadow, transform, filter;
+  }
+
+  :where(
+    button:not(:disabled):not([aria-disabled="true"]),
+    summary,
+    [role="button"],
+    a[class*="rounded"][class*="bg-"],
+    a[class*="rounded"][class*="border"]
+  ):not(.app-nav-group-header):not(.app-nav-collapse-toggle):not(.mobile-bottom-item):not([data-close-button]):not([data-icon-button]):not([role="tab"]):not([role="checkbox"]):not([role="radio"]):not(table button):not([data-app-navigation] *):not([data-app-nav-popover] *):hover {
+    transform: translateY(-1px);
+    box-shadow: var(--shadow-card-hover);
+  }
+
+  :where(button, [role="button"], summary, a[class*="rounded"]):not([class*="bg-"]):not([data-app-navigation] *):not([data-app-nav-popover] *):not(.mobile-bottom-item):hover {
+    border-color: #fdba74;
+    background-color: #fff7ed;
+  }
+
+  :where(button, [role="button"], summary, a[class*="rounded"])[class*="bg-"]:not([data-app-navigation] *):not([data-app-nav-popover] *):not(.mobile-bottom-item):hover {
+    filter: brightness(1.05);
+  }
+
+  :where(
+    button:not(:disabled):not([aria-disabled="true"]),
+    summary,
+    [role="button"],
+    a[class*="rounded"]
+  ):not([data-app-navigation] *):not([data-app-nav-popover] *):not(.mobile-bottom-item):active {
+    transform: translateY(0);
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12);
+  }
 }
 
-button[type="submit"]:active {
-  transform: translateY(0);
+:where(
+  button:not(:disabled):not([aria-disabled="true"]),
+  summary,
+  [role="button"],
+  a[class*="rounded"]
+):focus-visible {
+  outline: 2px solid #c2410c;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px rgba(194, 65, 12, 0.18);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :where(button, summary, [role="button"], a[class*="rounded"]):hover,
+  :where(button, summary, [role="button"], a[class*="rounded"]):active,
+  .reduce-motion :where(button, summary, [role="button"], a[class*="rounded"]):hover,
+  .reduce-motion :where(button, summary, [role="button"], a[class*="rounded"]):active {
+    transform: none;
+  }
+}
+
+.reduce-motion :where(button, summary, [role="button"], a[class*="rounded"]):hover,
+.reduce-motion :where(button, summary, [role="button"], a[class*="rounded"]):active {
+  transform: none;
 }
 
 table {
@@ -316,6 +381,17 @@ table {
 .table-scroll:focus-visible {
   outline: 2px solid var(--brand-strong);
   outline-offset: 2px;
+}
+
+.table-scroll:not(:has(.attendance-day-table, .work-schedule-table)) {
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-card);
+}
+
+.data-table thead th,
+table thead th {
+  font-weight: 700;
+  border-bottom: 2px solid var(--table-border);
 }
 
 .data-table {
@@ -547,19 +623,37 @@ table :where(button, a) {
 }
 
 /* Calm, compact panels: one border and one restrained shadow. */
-:where(.rounded-xl.border.bg-white, .rounded-2xl.border.bg-white, .rounded-lg.border.bg-white) {
-  border-color: #e2e8f0 !important;
+:where(.rounded-xl.border.bg-white, .rounded-2xl.border.bg-white, .rounded-lg.border.bg-white, .rounded-xl.border.bg-surface, .rounded-2xl.border.bg-surface, .rounded-lg.border.bg-surface, .rounded-xl.border.border-border.bg-surface, .rounded-2xl.border.border-border.bg-surface, .rounded-lg.border.border-border.bg-surface) {
+  border-color: var(--border-strong) !important;
   border-width: 1px;
   background: #ffffff !important;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+  box-shadow: var(--shadow-card);
 }
 
-:where(.rounded-xl.border.bg-white, .rounded-2xl.border.bg-white, .rounded-lg.border.bg-white):hover {
-  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
-}
-
-:where(.rounded-xl.border.bg-white, .rounded-2xl.border.bg-white, .rounded-lg.border.bg-white):not(.fixed, .absolute, .sticky, .lg\:absolute, .lg\:fixed, .md\:absolute, .sm\:absolute) {
+:where(.rounded-xl.border.bg-white, .rounded-2xl.border.bg-white, .rounded-lg.border.bg-white, .rounded-xl.border.bg-surface, .rounded-2xl.border.bg-surface, .rounded-lg.border.bg-surface, .rounded-xl.border.border-border.bg-surface, .rounded-2xl.border.border-border.bg-surface, .rounded-lg.border.border-border.bg-surface):not(.fixed, .absolute, .sticky, .lg\:absolute, .lg\:fixed, .md\:absolute, .sm\:absolute) {
   position: relative;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  :where(a.rounded-xl.border, a.rounded-2xl.border, a.rounded-lg.border, [role="button"].rounded-xl.border, [role="button"].rounded-2xl.border, [role="button"].rounded-lg.border):hover {
+    box-shadow: var(--shadow-card-hover);
+    transform: translateY(-1px);
+  }
+}
+
+:where(.rounded-xl.border.bg-white, .rounded-2xl.border.bg-white, .rounded-lg.border.bg-white, .rounded-xl.border.bg-surface, .rounded-2xl.border.bg-surface, .rounded-lg.border.bg-surface, .rounded-xl.border.border-border.bg-surface, .rounded-2xl.border.border-border.bg-surface, .rounded-lg.border.border-border.bg-surface) > :where(h2, h3),
+:where(.rounded-xl.border.bg-white, .rounded-2xl.border.bg-white, .rounded-lg.border.bg-white, .rounded-xl.border.bg-surface, .rounded-2xl.border.bg-surface, .rounded-lg.border.bg-surface, .rounded-xl.border.border-border.bg-surface, .rounded-2xl.border.border-border.bg-surface, .rounded-lg.border.border-border.bg-surface) > header :where(h2, h3) {
+  color: var(--text);
+  font-weight: 700;
+}
+
+@media print {
+  :where(button, summary, [role="button"], a[class*="rounded"]),
+  :where(.rounded-xl.border, .rounded-2xl.border, .rounded-lg.border) {
+    box-shadow: none !important;
+    transform: none !important;
+    filter: none !important;
+  }
 }
 
 /* Make in-content section titles stand out more */
@@ -979,6 +1073,7 @@ main section > h3 {
 /* App navigation accordion and desktop rail */
 .app-nav-group-header { display: flex; min-height: 44px; width: 100%; align-items: center; gap: .625rem; border-radius: .75rem; padding: .375rem .625rem; text-align: left; }
 .app-nav-group-header:hover, .app-nav-group-header:focus-visible { background: rgb(255 247 237); }
+.app-nav-group-header:hover, [data-app-navigation] a[class*="rounded"]:not([aria-current="page"]):hover, [data-app-nav-popover] a:hover { color: #9a3412; background: #fff7ed; }
 .app-nav-group-header-collapsed { justify-content: center; padding: 0; }
 .app-nav-tooltip { position: fixed; left: 4.75rem; z-index: 120; display: none; white-space: nowrap; border-radius: .5rem; background: rgb(15 23 42); padding: .375rem .625rem; color: white; font-size: .75rem; }
 .app-nav-group-header:hover .app-nav-tooltip, .app-nav-group-header:focus-visible .app-nav-tooltip { display: block; }
