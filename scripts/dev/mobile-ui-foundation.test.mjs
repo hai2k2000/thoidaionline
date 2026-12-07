@@ -147,3 +147,12 @@ test("login copy is concise and password visibility remains accessible", () => {
   assert.match(password, /aria-pressed=\{visible\}/);
   assert.doesNotMatch(read("src/app/users/page.tsx"), /tạo user/i);
 });
+
+test("icon-only buttons and the active nav link do not get the hover lift", () => {
+  assert.match(globals, /:not\(:has\(> svg:only-child\)\)/);
+  assert.doesNotMatch(globals, /data-close-button|data-icon-button/);
+  assert.match(globals, /\[data-app-nav-popover\] a:not\(\[aria-current="page"\]\):hover/);
+  const nav = read("src/components/AppNav.tsx");
+  assert.match(nav, /key=\{child\.id\}[^>]*aria-current=\{isNavigationActive\(currentPath, child\.href\)/);
+  assert.match(nav, /onClose\(\); onNavigate\(\); \}\} aria-current=\{isNavigationActive\(currentPath, item\.href\)/);
+});

@@ -302,7 +302,7 @@ textarea:focus {
     [role="button"],
     a[class*="rounded"][class*="bg-"],
     a[class*="rounded"][class*="border"]
-  ):not(.app-nav-group-header):not(.app-nav-collapse-toggle):not(.mobile-bottom-item):not([data-close-button]):not([data-icon-button]):not([role="tab"]):not([role="checkbox"]):not([role="radio"]):not(table button):not([data-app-navigation] *):not([data-app-nav-popover] *) {
+  ):not(.app-nav-group-header):not(.app-nav-collapse-toggle):not(.mobile-bottom-item):not(:has(> svg:only-child)):not([aria-label][class*="text-xl"]):not([aria-label][class*="text-2xl"]):not([aria-label][class*="min-w-11"]):not([role="tab"]):not([role="checkbox"]):not([role="radio"]):not(table button):not([data-app-navigation] *):not([data-app-nav-popover] *) {
     transition-property: color, background-color, border-color, box-shadow, transform, filter;
   }
 
@@ -312,7 +312,7 @@ textarea:focus {
     [role="button"],
     a[class*="rounded"][class*="bg-"],
     a[class*="rounded"][class*="border"]
-  ):not(.app-nav-group-header):not(.app-nav-collapse-toggle):not(.mobile-bottom-item):not([data-close-button]):not([data-icon-button]):not([role="tab"]):not([role="checkbox"]):not([role="radio"]):not(table button):not([data-app-navigation] *):not([data-app-nav-popover] *):hover {
+  ):not(.app-nav-group-header):not(.app-nav-collapse-toggle):not(.mobile-bottom-item):not(:has(> svg:only-child)):not([aria-label][class*="text-xl"]):not([aria-label][class*="text-2xl"]):not([aria-label][class*="min-w-11"]):not([role="tab"]):not([role="checkbox"]):not([role="radio"]):not(table button):not([data-app-navigation] *):not([data-app-nav-popover] *):hover {
     transform: translateY(-1px);
     box-shadow: var(--shadow-card-hover);
   }
@@ -1073,7 +1073,7 @@ main section > h3 {
 /* App navigation accordion and desktop rail */
 .app-nav-group-header { display: flex; min-height: 44px; width: 100%; align-items: center; gap: .625rem; border-radius: .75rem; padding: .375rem .625rem; text-align: left; }
 .app-nav-group-header:hover, .app-nav-group-header:focus-visible { background: rgb(255 247 237); }
-.app-nav-group-header:hover, [data-app-navigation] a[class*="rounded"]:not([aria-current="page"]):hover, [data-app-nav-popover] a:hover { color: #9a3412; background: #fff7ed; }
+.app-nav-group-header:hover, [data-app-navigation] a[class*="rounded"]:not([aria-current="page"]):hover, [data-app-nav-popover] a:not([aria-current="page"]):hover { color: #9a3412; background: #fff7ed; }
 .app-nav-group-header-collapsed { justify-content: center; padding: 0; }
 .app-nav-tooltip { position: fixed; left: 4.75rem; z-index: 120; display: none; white-space: nowrap; border-radius: .5rem; background: rgb(15 23 42); padding: .375rem .625rem; color: white; font-size: .75rem; }
 .app-nav-group-header:hover .app-nav-tooltip, .app-nav-group-header:focus-visible .app-nav-tooltip { display: block; }
