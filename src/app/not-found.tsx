@@ -2,7 +2,7 @@ import Link from "next/link";
 
 export default function NotFound() {
   return (
-    <main className="flex min-h-[70vh] items-center justify-center px-4 py-10">
+    <main className="flex min-h-dvh items-center justify-center px-4 py-10">
       <section className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm">
         <p className="text-xs font-bold uppercase tracking-[0.16em] text-orange-700">Thời Đại Work</p>
         <h1 className="mt-2 text-xl font-bold text-slate-950">Không tìm thấy trang</h1>
