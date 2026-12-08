@@ -18,7 +18,7 @@ export async function POST(request: Request) {
   }
   const source = request.headers.get("x-real-ip")?.trim() || "unknown";
   const throttleKey = `${source}:${identifier}`;
-  const throttle = consumeLoginAttempt(throttleKey);
+  const throttle = consumeLoginAttempt(throttleKey, identifier);
   if (!throttle.allowed) return NextResponse.json({ error: "Thử đăng nhập quá nhiều lần. Vui lòng thử lại sau." }, { status: 429, headers: { "Cache-Control": "no-store", "Retry-After": String(throttle.retryAfter) } });
   let authenticated;
   try {
@@ -30,6 +30,6 @@ export async function POST(request: Request) {
     throw error;
   }
   if (!authenticated) return NextResponse.json({ error: "Sai tài khoản hoặc mật khẩu." }, { status: 401, headers: { "Cache-Control": "no-store" } });
-  clearLoginAttempts(throttleKey);
+  clearLoginAttempts(throttleKey, identifier);
   return NextResponse.json({ token: createSessionToken(authenticated.userId, authenticated.sessionVersion, false) }, { headers: { "Cache-Control": "no-store" } });
 }

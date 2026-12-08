@@ -18,7 +18,7 @@ function load(path, deps) {
   return result;
 }
 const session = load("src/lib/serverSession.ts", {
-  "server-only": {}, "node:crypto": {}, "next/headers": {},
+  "server-only": {}, "node:crypto": {}, "next/headers": {}, react: { cache: (fn) => fn },
   "./collaboratorRole.mjs": policy, "@/lib/serverSupabase": {},
   "@/lib/sessionToken": tokens, "@/lib/permissions": {},
   "@/lib/accountPreferences": {}, "@/lib/rbac/repository": {},
