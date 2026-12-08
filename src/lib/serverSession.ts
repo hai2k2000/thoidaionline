@@ -2,6 +2,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { isCollaboratorRole } from "./collaboratorRole.mjs";
 
+import { cache } from "react";
 import { cookies, headers } from "next/headers";
 import { serverSupabase } from "@/lib/serverSupabase";
 import {
@@ -55,7 +56,9 @@ export function verifySessionToken(token: string | undefined) {
   return verifySignedSessionToken({ token, secret: secret() });
 }
 
-export async function getSessionUser(): Promise<ServerAuthUser | null> {
+// Deduplicated per server render: a page and the components it renders share one lookup.
+// Route handlers are outside React rendering, so each call there still reads fresh data.
+export const getSessionUser = cache(async (): Promise<ServerAuthUser | null> => {
   const requestHeaders = await headers();
   const authorization = requestHeaders.get("authorization");
   const bearer = authorization?.match(/^Bearer\s+([^\s]+)$/i)?.[1];
@@ -129,7 +132,7 @@ export async function getSessionUser(): Promise<ServerAuthUser | null> {
     rbacPermissions: [...new Set(rbacActor.grants.filter((grant) => !collaborator || (["task.view", "task.comment"].includes(grant.permissionCode) && grant.scope === "assigned")).map((grant) => grant.permissionCode))],
     rbacPermissionScopes: Object.fromEntries((rbacActor.permissions ?? []).filter((permission) => !collaborator || ["task.view", "task.comment"].includes(permission.permissionCode)).map((permission) => [permission.permissionCode, collaborator ? permission.effectiveScopes.filter((scope) => scope === "assigned") : permission.effectiveScopes])),
   };
-}
+});
 
 export async function isSameOriginRequest() {
   const requestHeaders = await headers();
