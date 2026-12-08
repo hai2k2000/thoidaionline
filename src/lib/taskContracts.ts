@@ -374,7 +374,7 @@ export type QualitativeEvaluationInput = {
   evaluationSource: TaskQualitativeEvaluationSource;
 };
 
-export type RepositoryError = { code?: string | null };
+export type RepositoryError = { code?: string | null; message?: string | null };
 export type RepositoryResult<T> =
   | { ok: true; data: T }
   | { ok: false; error: RepositoryError };
