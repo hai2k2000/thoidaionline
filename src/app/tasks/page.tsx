@@ -63,8 +63,12 @@ export async function TasksPage({ searchParams, basePath = "/tasks", forceJourna
   const globalPersonFilter = hasGlobalPersonFilter(user.role_code);
   const canFilterByPerson = globalPersonFilter || (!leaderDepartments.error && leaderDepartments.data.length > 0);
   if (!canFilterByPerson) delete query.personId;
-  const personOptions: {id: string; fullName: string; username: string; departmentName: string}[] = [];
-  if (canFilterByPerson) {
+  if (query.journalism === "only" && !journalismAllowed) redirect("/tasks");
+
+  // These reads are independent of each other; run them together instead of one after another.
+  const loadPersonOptions = async () => {
+    const options: {id: string; fullName: string; username: string; departmentName: string}[] = [];
+    if (!canFilterByPerson) return options;
     for (let from = 0; ; from += 500) {
       let peopleQuery = serverSupabase.from("staff_users")
         .select("id,full_name,username,departments!staff_users_department_id_fkey(name)")
@@ -74,32 +78,20 @@ export async function TasksPage({ searchParams, basePath = "/tasks", forceJourna
       if (people.error) throw new Error("Cannot load personnel filters.");
       for (const person of people.data ?? []) {
         const department = Array.isArray(person.departments) ? person.departments[0] : person.departments;
-        personOptions.push({id: person.id, fullName: person.full_name, username: person.username, departmentName: department?.name ?? ""});
+        options.push({id: person.id, fullName: person.full_name, username: person.username, departmentName: department?.name ?? ""});
       }
       if ((people.data?.length ?? 0) < 500) break;
     }
-  }
-  if (query.journalism === "only" && !journalismAllowed) redirect("/tasks");
-  const workKindsResult = !JOURNALISM_UI_HIDDEN && journalismAllowed ? await listJournalismWorkKinds(query.journalismWorkKindId ?? null) : null;
-  const journalismWorkKinds = workKindsResult?.ok ? workKindsResult.data : [];
-  const structureFilters = !JOURNALISM_UI_HIDDEN && journalismAllowed ? await listJournalismStructureFilters(user, query.topicId ?? null, query.seriesId ?? null) : { topics: [], series: [] };
-
-  let tasks: TaskListResult = {
-    items: [], total: 0, page: query.page, pageSize: query.pageSize,
+    return options;
   };
-  let listError = false;
-  if (view === "work" && !query.approvalQueue) {
+  const loadTasks = async (): Promise<{ tasks: TaskListResult; listError: boolean }> => {
+    const empty: TaskListResult = { items: [], total: 0, page: query.page, pageSize: query.pageSize };
+    if (view !== "work" || query.approvalQueue) return { tasks: empty, listError: false };
     const result = await taskRepository.list(actor, query);
-    if (result.ok) tasks = result.data;
-    else listError = true;
-  }
-  const approvalQueue = canReviewTaskApprovals ? await Promise.all([
-    taskRepository.listApprovalQueue(actor, "assignment"),
-    taskRepository.listApprovalQueue(actor, "completion"),
-  ]) : null;
-
-  let departments: { id: string; name: string }[] = [];
-  if (hasOrganizationTaskView(actor) || user.permissions.can_view_department_tasks) {
+    return result.ok ? { tasks: result.data, listError: false } : { tasks: empty, listError: true };
+  };
+  const loadDepartments = async () => {
+    if (!hasOrganizationTaskView(actor) && !user.permissions.can_view_department_tasks) return [];
     let departmentQuery = serverSupabase
       .from("departments")
       .select("id,name")
@@ -109,10 +101,21 @@ export async function TasksPage({ searchParams, basePath = "/tasks", forceJourna
       departmentQuery = departmentQuery.eq("id", user.department_id);
     }
     const result = await departmentQuery;
-    departments = (result.data ?? []) as { id: string; name: string }[];
-  }
-
-  const projectsResult = await projectRepository.list(projectReader(user));
+    return (result.data ?? []) as { id: string; name: string }[];
+  };
+  const [personOptions, workKindsResult, structureFilters, { tasks, listError }, approvalQueue, departments, projectsResult] = await Promise.all([
+    loadPersonOptions(),
+    !JOURNALISM_UI_HIDDEN && journalismAllowed ? listJournalismWorkKinds(query.journalismWorkKindId ?? null) : Promise.resolve(null),
+    !JOURNALISM_UI_HIDDEN && journalismAllowed ? listJournalismStructureFilters(user, query.topicId ?? null, query.seriesId ?? null) : Promise.resolve({ topics: [], series: [] }),
+    loadTasks(),
+    canReviewTaskApprovals ? Promise.all([
+      taskRepository.listApprovalQueue(actor, "assignment"),
+      taskRepository.listApprovalQueue(actor, "completion"),
+    ]) : Promise.resolve(null),
+    loadDepartments(),
+    projectRepository.list(projectReader(user)),
+  ]);
+  const journalismWorkKinds = workKindsResult?.ok ? workKindsResult.data : [];
   const projects = (projectsResult.ok ? projectsResult.data : []).map(({ id, name, status }) => ({ id, name, status }))
     .sort((a, b) => Number(a.status === "closed") - Number(b.status === "closed") || a.name.localeCompare(b.name, "vi"));
 
