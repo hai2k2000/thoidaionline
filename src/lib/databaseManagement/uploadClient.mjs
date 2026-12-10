@@ -2,6 +2,8 @@ import { legacyOfficeMime, hasLegacyOfficeFileMagic } from '../legacyOffice.mjs'
 import { databaseRecordFileType, DATABASE_RECORD_FILE_TYPES } from './fileType.mjs';
 
 export const MAX_RECORD_FILE_BYTES = 150 * 1024 * 1024;
+/** Most files one selection may add to a record (each file is still sent in its own request). */
+export const MAX_FILES_PER_UPLOAD = 50;
 export const RECORD_FILE_TYPES = new Set(DATABASE_RECORD_FILE_TYPES.values());
 
 export async function validateSelectedFiles(files) {
