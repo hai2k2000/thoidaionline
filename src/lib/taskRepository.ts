@@ -10,6 +10,7 @@ import {
   type TaskParticipant,
 } from "@/lib/authorization";
 import { resolveTaskCompatibility } from "@/lib/taskCompatibility";
+import { escapeIlikeLiteral } from "@/lib/staffIdentifierLookup";
 import { isTaskRbacV2Enabled } from "@/lib/taskRbacFlag";
 import { buildTaskListScope } from "@/lib/taskAuthorization";
 import { loadRbacActor } from "@/lib/rbac/repository";
@@ -679,7 +680,7 @@ export const taskRepository: TaskRepository = {
         "new", "in_progress", "blocked", "waiting", "pending_review",
       ]);
     }
-    if (query.search) dbQuery = dbQuery.ilike("title", `%${query.search}%`);
+    if (query.search) dbQuery = dbQuery.ilike("title", `%${escapeIlikeLiteral(query.search)}%`);
     if (query.fromDate) dbQuery = dbQuery.gte("start_date", query.fromDate);
     if (query.toDate) dbQuery = dbQuery.lte("due_date", query.toDate);
     if (query.departmentId) {

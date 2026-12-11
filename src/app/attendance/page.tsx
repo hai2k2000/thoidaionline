@@ -6,6 +6,7 @@ import MobileFilters from "@/components/MobileFilters";
 import AppNav from "@/components/AppNav";
 import { useAuth } from "@/lib/auth";
 import { defaultLeaveRequestFilters, monthRange } from "@/lib/leaveRequestFilters.mjs";
+import { formatLeaveDays, leaveCalendarDays, leaveDurationDays } from "@/lib/leaveDuration.mjs";
 import { attendanceDetailsForEmployee } from "@/lib/attendanceSummaryDetails.mjs";
 import { isAttendanceListedStaff } from "@/lib/attendanceVisibility.mjs";
 import { canEditCreatorMutation, leaveLifecycleState } from "@/lib/creatorMutationPolicy.mjs";
@@ -80,14 +81,12 @@ const leaveTypeLabel: Record<string, string> = {
 const toDateInput = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const today = toDateInput();
 
-const leaveDurationDays = (startDate: string, endDate: string) => {
-  if (!startDate || !endDate || endDate < startDate) return 0;
-  return Math.floor((Date.parse(`${endDate}T12:00:00Z`) - Date.parse(`${startDate}T12:00:00Z`)) / 86_400_000) + 1;
-};
+const leaveItemDays = (item: Pick<LeaveRequest, "start_date" | "end_date" | "start_period" | "end_period">) => leaveDurationDays(item.start_date, item.end_date, item.start_period, item.end_period);
+// Cấp duyệt vẫn theo số ngày lịch, khớp với ngưỡng 3 ngày trong CSDL.
+const leaveNeedsChiefApproval = (item: Pick<LeaveRequest, "start_date" | "end_date">) => leaveCalendarDays(item.start_date, item.end_date) >= 3;
 
-const leavePeriodLabel = (item: Pick<LeaveRequest, "start_date" | "end_date">) => {
-  const days = leaveDurationDays(item.start_date, item.end_date);
-  return `${item.start_date} → ${item.end_date} · ${days} ngày`;
+const leavePeriodLabel = (item: Pick<LeaveRequest, "start_date" | "end_date" | "start_period" | "end_period">) => {
+  return `${item.start_date} → ${item.end_date} · ${formatLeaveDays(leaveItemDays(item))} ngày`;
 };
 
 const selectedRange = (date: string, period: "day" | "week" | "month") => {
@@ -504,32 +503,39 @@ function AttendancePageContent() {
   }, [rows]);
 
   const monthlySummary = useMemo(() => {
-    const map = new Map<string, { name: string; presentDays: Set<string>; leaveWithPermission: Set<string>; leaveWithoutPermission: Set<string>; businessDays: Set<string> }>();
+    // Nghỉ phép nửa ngày (½P) tính 0,5 ngày nghỉ có phép; nếu buổi còn lại có chấm công thì tính thêm 0,5 ngày có công.
+    const map = new Map<string, { name: string; presentDays: Map<string, number>; leaveWithPermission: Map<string, number>; leaveWithoutPermission: Set<string>; businessDays: Set<string> }>();
+    const sumDays = (days: Map<string, number>) => Array.from(days.values()).reduce((total, value) => total + value, 0);
 
     monthlyRows.forEach((r) => {
       const key = r.user_id;
       const name = r.staff_users?.full_name ?? "-";
-      if (!map.has(key)) map.set(key, { name, presentDays: new Set<string>(), leaveWithPermission: new Set<string>(), leaveWithoutPermission: new Set<string>(), businessDays: new Set<string>() });
+      if (!map.has(key)) map.set(key, { name, presentDays: new Map<string, number>(), leaveWithPermission: new Map<string, number>(), leaveWithoutPermission: new Set<string>(), businessDays: new Set<string>() });
       const current = map.get(key)!;
+      const halfLeave = r.day_status?.code === "leave_half";
       if (r.attendance_sources?.business) current.businessDays.add(r.work_date);
-      if (r.attendance_sources?.leave) current.leaveWithPermission.add(r.work_date);
+      if (r.attendance_sources?.leave) {
+        current.leaveWithPermission.set(r.work_date, halfLeave ? 0.5 : 1);
+        if (halfLeave && r.has_attendance_log !== false && !!r.check_in) current.presentDays.set(r.work_date, 0.5);
+      }
       else if (r.has_attendance_log !== false && r.status === "absent") current.leaveWithoutPermission.add(r.work_date);
-      if (!r.attendance_sources?.business && !r.attendance_sources?.leave && r.workday === 1) current.presentDays.add(r.work_date);
+      if (!r.attendance_sources?.business && !r.attendance_sources?.leave && r.workday === 1) current.presentDays.set(r.work_date, 1);
     });
 
     return Array.from(map.entries())
       .map(([userId, v]) => ({
         userId,
         name: v.name,
-        daysPresent: v.presentDays.size,
-        leaveWithPermission: v.leaveWithPermission.size,
+        daysPresent: sumDays(v.presentDays),
+        leaveWithPermission: sumDays(v.leaveWithPermission),
         leaveWithoutPermission: v.leaveWithoutPermission.size,
         businessDays: v.businessDays.size,
       }))
       .sort((a, b) => a.name.localeCompare(b.name, "vi"));
   }, [monthlyRows]);
 
-  const leaveFormDays = useMemo(() => leaveDurationDays(leaveForm.startDate, leaveForm.endDate), [leaveForm.endDate, leaveForm.startDate]);
+  const leaveFormDays = useMemo(() => leaveDurationDays(leaveForm.startDate, leaveForm.endDate, leaveForm.startPeriod, leaveForm.endPeriod), [leaveForm.endDate, leaveForm.endPeriod, leaveForm.startDate, leaveForm.startPeriod]);
+  const leaveFormNeedsChief = leaveCalendarDays(leaveForm.startDate, leaveForm.endDate) >= 3;
   const visibleLeaveRequests = leaveRequests;
   const visibleLeaveApprovals = leaveApprovals;
   const summaryDetailRange = useMemo(() => period === "day" ? { start: `${selectedDate.slice(0, 7)}-01`, end: selectedDate } : selectedRange(selectedDate, period), [period, selectedDate]);
@@ -584,8 +590,8 @@ function AttendancePageContent() {
                 <label className="text-sm">Loại nghỉ<select value={leaveForm.leaveType} onChange={(e) => setLeaveForm({ ...leaveForm, leaveType: e.target.value })} className="mt-1 w-full rounded border px-3 py-2"><option value="annual">Phép năm</option><option value="sick">Nghỉ ốm</option><option value="unpaid">Không lương</option><option value="personal">Việc riêng</option></select></label>
                 <label className="text-sm">Thời gian<select value={leaveForm.startPeriod} onChange={(e) => setLeaveForm({ ...leaveForm, startPeriod: e.target.value, endPeriod: e.target.value })} className="mt-1 w-full rounded border px-3 py-2"><option value="full">Cả ngày</option><option value="morning">Buổi sáng</option><option value="afternoon">Buổi chiều</option></select></label>
               </div>
-              <div className={`mt-3 rounded-lg border px-3 py-2 text-sm ${leaveFormDays >= 3 ? "border-amber-300 bg-amber-50 text-amber-900" : "border-slate-200 bg-slate-50 text-slate-700"}`} role="status">
-                {leaveFormDays > 0 ? `Thời gian nghỉ: ${leaveFormDays} ngày. ${leaveFormDays >= 3 ? "Đơn này sẽ chuyển Tổng biên tập phê duyệt." : "Đơn sẽ chuyển cấp quản lý có thẩm quyền phê duyệt."}` : "Vui lòng chọn khoảng ngày hợp lệ."}
+              <div className={`mt-3 rounded-lg border px-3 py-2 text-sm ${leaveFormNeedsChief ? "border-amber-300 bg-amber-50 text-amber-900" : "border-slate-200 bg-slate-50 text-slate-700"}`} role="status">
+                {leaveFormDays > 0 ? `Thời gian nghỉ: ${formatLeaveDays(leaveFormDays)} ngày. ${leaveFormNeedsChief ? "Đơn này sẽ chuyển Tổng biên tập phê duyệt." : "Đơn sẽ chuyển cấp quản lý có thẩm quyền phê duyệt."}` : "Vui lòng chọn khoảng ngày hợp lệ."}
               </div>
               <label className="mt-2 block text-sm">Lý do<textarea required minLength={3} maxLength={1000} value={leaveForm.reason} onChange={(e) => setLeaveForm({ ...leaveForm, reason: e.target.value })} className="mt-1 min-h-20 w-full rounded border px-3 py-2" /></label>
               {leaveError ? <p className="mt-2 text-sm font-medium text-red-700" role="alert">{leaveError}</p> : null}
@@ -743,11 +749,11 @@ function AttendancePageContent() {
 
         {visibleLeaveApprovals.length ? <section className="mt-4 rounded-xl border bg-white p-4"><h2 className="mb-2 text-lg font-semibold">Duyệt đơn nghỉ / công tác</h2><p className="mb-3 text-sm text-slate-600">Đơn nghỉ hoặc công tác từ 3 ngày trở lên chỉ hiển thị cho Tổng biên tập duyệt.</p><div className="space-y-2 text-sm">{visibleLeaveApprovals.map((item) => <div key={item.id} className="flex flex-col gap-2 rounded border p-3 sm:flex-row sm:items-center sm:justify-between"><div><div className="font-semibold">{item.requester?.full_name ?? "Nhân viên"} · {leaveTypeLabel[item.leave_type] ?? "Đơn nghỉ"} · {leavePeriodLabel(item)}</div>{leaveDurationDays(item.start_date, item.end_date) >= 3 ? <div className="mt-1 text-xs font-semibold text-amber-700">Yêu cầu Tổng biên tập phê duyệt</div> : null}<div className="text-slate-600">{item.reason}</div></div><div className="flex gap-2"><button type="button" disabled={leaveBusy} onClick={() => void reviewLeave(item, "approve")} className="min-h-11 rounded bg-emerald-700 px-3 py-2 font-semibold text-white disabled:opacity-50">Duyệt</button><button type="button" disabled={leaveBusy} onClick={() => void reviewLeave(item, "reject")} className="min-h-11 rounded border border-red-300 px-3 py-2 font-semibold text-red-700 disabled:opacity-50">Từ chối</button></div></div>)}</div></section> : null}
 
-        {isOrganizationView ? <section className="mt-4 rounded-xl border bg-white p-4"><h2 className="mb-2 text-lg font-semibold">Quản lý đơn nghỉ / công tác</h2><p className="mb-3 text-sm text-slate-600">Admin xem toàn bộ đơn; đơn nghỉ hoặc công tác từ 3 ngày trở lên do Tổng biên tập phê duyệt.</p><div className="md:hidden"><MobileCardList ariaLabel="Quản lý đơn nghỉ / công tác" empty="Không có đơn nghỉ hoặc công tác trong khoảng này.">{leaveManagement.map((item) => <MobileCard key={item.id} title={<>{item.requester?.full_name ?? "-"}<span className="block text-sm font-normal text-text-muted">{filterOptions.staff.find((person) => person.id === item.requester_id)?.department_name}</span></>} status={<MobileCardBadge tone={item.status === "approved" ? "success" : item.status === "pending" ? "warning" : item.status === "rejected" ? "danger" : "neutral"}>{item.status === "pending" ? "Chờ duyệt" : item.status === "approved" ? "Đã duyệt" : item.status === "rejected" ? "Từ chối" : "Đã hủy"}</MobileCardBadge>} meta={[{ label: "Loại đơn", value: leaveTypeLabel[item.leave_type] ?? "Đơn nghỉ" }, { label: "Thời gian", value: leavePeriodLabel(item) }, { label: "Cấp duyệt", value: leaveDurationDays(item.start_date, item.end_date) >= 3 ? "Tổng biên tập" : "Quản lý có thẩm quyền" }, { label: "Lý do", value: item.reason }]} footer={canMutateLeave(item) ? <><button type="button" className="min-h-11 rounded-[var(--radius-control)] border border-border px-3 py-2 text-sm text-brand-ink" onClick={() => { setEditingLeaveId(item.id); setLeaveForm({ startDate: item.start_date, endDate: item.end_date, startPeriod: item.start_period, endPeriod: item.end_period, leaveType: item.leave_type, reason: item.reason }); setLeaveModalOpen(true); }}>Sửa</button><button type="button" disabled={leaveBusy} className="min-h-11 rounded-[var(--radius-control)] border border-danger px-3 py-2 text-sm text-danger disabled:opacity-50" onClick={() => void cancelLeave(item)}>Hủy</button></> : null} />)}</MobileCardList></div><div className="hidden md:block table-scroll rounded-lg border border-slate-200"><table className="data-table min-w-[820px] text-left text-sm"><thead className="bg-slate-50"><tr><th className="px-3 py-2">Nhân sự</th><th className="px-3 py-2">Loại đơn</th><th className="px-3 py-2">Thời gian</th><th className="px-3 py-2">Số ngày</th><th className="px-3 py-2">Cấp duyệt</th><th className="px-3 py-2">Trạng thái</th><th className="px-3 py-2">Lý do</th><th className="px-3 py-2">Thao tác</th></tr></thead><tbody>{leaveManagement.map((item) => { const days = leaveDurationDays(item.start_date, item.end_date); return <tr key={item.id} className="border-t"><td className="px-3 py-2 font-semibold">{item.requester?.full_name ?? "-"}</td><td className="px-3 py-2">{leaveTypeLabel[item.leave_type] ?? "Đơn nghỉ"}</td><td className="whitespace-nowrap px-3 py-2">{item.start_date} → {item.end_date}</td><td className="px-3 py-2 text-center font-semibold">{days}</td><td className="px-3 py-2">{days >= 3 ? "Tổng biên tập" : "Quản lý có thẩm quyền"}</td><td className="px-3 py-2">{item.status === "pending" ? "Chờ duyệt" : item.status === "approved" ? "Đã duyệt" : item.status === "rejected" ? "Từ chối" : "Đã hủy"}</td><td className="px-3 py-2">{item.reason}</td><td className="px-3 py-2">{canMutateLeave(item) ? <div className="flex gap-2"><button type="button" className="rounded border border-orange-300 px-2 py-1 text-xs font-semibold text-orange-700" onClick={() => { setEditingLeaveId(item.id); setLeaveForm({ startDate: item.start_date, endDate: item.end_date, startPeriod: item.start_period, endPeriod: item.end_period, leaveType: item.leave_type, reason: item.reason }); setLeaveModalOpen(true); }}>Sửa</button><button type="button" disabled={leaveBusy} className="rounded border border-red-300 px-2 py-1 text-xs font-semibold text-red-700" onClick={() => void cancelLeave(item)}>Hủy</button></div> : "—"}</td></tr>; })}{!leaveManagement.length ? <tr><td colSpan={8} className="px-3 py-6 text-center text-slate-500">Không có đơn nghỉ hoặc công tác trong khoảng này.</td></tr> : null}</tbody></table></div></section> : null}
+        {isOrganizationView ? <section className="mt-4 rounded-xl border bg-white p-4"><h2 className="mb-2 text-lg font-semibold">Quản lý đơn nghỉ / công tác</h2><p className="mb-3 text-sm text-slate-600">Admin xem toàn bộ đơn; đơn nghỉ hoặc công tác từ 3 ngày trở lên do Tổng biên tập phê duyệt.</p><div className="md:hidden"><MobileCardList ariaLabel="Quản lý đơn nghỉ / công tác" empty="Không có đơn nghỉ hoặc công tác trong khoảng này.">{leaveManagement.map((item) => <MobileCard key={item.id} title={<>{item.requester?.full_name ?? "-"}<span className="block text-sm font-normal text-text-muted">{filterOptions.staff.find((person) => person.id === item.requester_id)?.department_name}</span></>} status={<MobileCardBadge tone={item.status === "approved" ? "success" : item.status === "pending" ? "warning" : item.status === "rejected" ? "danger" : "neutral"}>{item.status === "pending" ? "Chờ duyệt" : item.status === "approved" ? "Đã duyệt" : item.status === "rejected" ? "Từ chối" : "Đã hủy"}</MobileCardBadge>} meta={[{ label: "Loại đơn", value: leaveTypeLabel[item.leave_type] ?? "Đơn nghỉ" }, { label: "Thời gian", value: leavePeriodLabel(item) }, { label: "Cấp duyệt", value: leaveNeedsChiefApproval(item) ? "Tổng biên tập" : "Quản lý có thẩm quyền" }, { label: "Lý do", value: item.reason }]} footer={canMutateLeave(item) ? <><button type="button" className="min-h-11 rounded-[var(--radius-control)] border border-border px-3 py-2 text-sm text-brand-ink" onClick={() => { setEditingLeaveId(item.id); setLeaveForm({ startDate: item.start_date, endDate: item.end_date, startPeriod: item.start_period, endPeriod: item.end_period, leaveType: item.leave_type, reason: item.reason }); setLeaveModalOpen(true); }}>Sửa</button><button type="button" disabled={leaveBusy} className="min-h-11 rounded-[var(--radius-control)] border border-danger px-3 py-2 text-sm text-danger disabled:opacity-50" onClick={() => void cancelLeave(item)}>Hủy</button></> : null} />)}</MobileCardList></div><div className="hidden md:block table-scroll rounded-lg border border-slate-200"><table className="data-table min-w-[820px] text-left text-sm"><thead className="bg-slate-50"><tr><th className="px-3 py-2">Nhân sự</th><th className="px-3 py-2">Loại đơn</th><th className="px-3 py-2">Thời gian</th><th className="px-3 py-2">Số ngày</th><th className="px-3 py-2">Cấp duyệt</th><th className="px-3 py-2">Trạng thái</th><th className="px-3 py-2">Lý do</th><th className="px-3 py-2">Thao tác</th></tr></thead><tbody>{leaveManagement.map((item) => { const days = leaveItemDays(item); const needsChief = leaveNeedsChiefApproval(item); return <tr key={item.id} className="border-t"><td className="px-3 py-2 font-semibold">{item.requester?.full_name ?? "-"}</td><td className="px-3 py-2">{leaveTypeLabel[item.leave_type] ?? "Đơn nghỉ"}</td><td className="whitespace-nowrap px-3 py-2">{item.start_date} → {item.end_date}</td><td className="px-3 py-2 text-center font-semibold">{formatLeaveDays(days)}</td><td className="px-3 py-2">{needsChief ? "Tổng biên tập" : "Quản lý có thẩm quyền"}</td><td className="px-3 py-2">{item.status === "pending" ? "Chờ duyệt" : item.status === "approved" ? "Đã duyệt" : item.status === "rejected" ? "Từ chối" : "Đã hủy"}</td><td className="px-3 py-2">{item.reason}</td><td className="px-3 py-2">{canMutateLeave(item) ? <div className="flex gap-2"><button type="button" className="rounded border border-orange-300 px-2 py-1 text-xs font-semibold text-orange-700" onClick={() => { setEditingLeaveId(item.id); setLeaveForm({ startDate: item.start_date, endDate: item.end_date, startPeriod: item.start_period, endPeriod: item.end_period, leaveType: item.leave_type, reason: item.reason }); setLeaveModalOpen(true); }}>Sửa</button><button type="button" disabled={leaveBusy} className="rounded border border-red-300 px-2 py-1 text-xs font-semibold text-red-700" onClick={() => void cancelLeave(item)}>Hủy</button></div> : "—"}</td></tr>; })}{!leaveManagement.length ? <tr><td colSpan={8} className="px-3 py-6 text-center text-slate-500">Không có đơn nghỉ hoặc công tác trong khoảng này.</td></tr> : null}</tbody></table></div></section> : null}
 
         <section className="mt-4 rounded-xl border bg-white p-4">
           <h2 className="mb-2 text-lg font-semibold">Tổng công {period === "month" ? "trong tháng đã chọn" : period === "week" ? "trong tuần đã chọn" : "từ đầu tháng đến ngày hiện tại"}</h2>
-          <div className="md:hidden"><MobileCardList ariaLabel="Tổng công" empty="Chưa có dữ liệu tổng công.">{(isOrganizationView ? monthlySummary.filter((r) => isAttendanceListedStaff({ full_name: r.name, roleCode: "employee" })) : monthlySummary).map((r) => <MobileCard key={r.userId} title={<>{r.name}<span className="block text-sm font-normal text-text-muted">{filterOptions.staff.find((person) => person.id === r.userId)?.department_name}</span></>} meta={[{ label: "Số ngày có công", value: r.daysPresent }, { label: "Nghỉ có phép", value: r.leaveWithPermission }, { label: "Nghỉ không phép", value: r.leaveWithoutPermission }, { label: "Số ngày công tác", value: r.businessDays }]} footer={<button type="button" className="min-h-11 rounded-[var(--radius-control)] border border-border px-3 py-2 text-sm font-semibold text-brand-ink" onClick={() => setSelectedSummaryEmployee({ userId: r.userId, name: r.name })}>Xem chi tiết</button>} />)}</MobileCardList></div>
+          <div className="md:hidden"><MobileCardList ariaLabel="Tổng công" empty="Chưa có dữ liệu tổng công.">{(isOrganizationView ? monthlySummary.filter((r) => isAttendanceListedStaff({ full_name: r.name, roleCode: "employee" })) : monthlySummary).map((r) => <MobileCard key={r.userId} title={<>{r.name}<span className="block text-sm font-normal text-text-muted">{filterOptions.staff.find((person) => person.id === r.userId)?.department_name}</span></>} meta={[{ label: "Số ngày có công", value: formatLeaveDays(r.daysPresent) }, { label: "Nghỉ có phép", value: formatLeaveDays(r.leaveWithPermission) }, { label: "Nghỉ không phép", value: r.leaveWithoutPermission }, { label: "Số ngày công tác", value: r.businessDays }]} footer={<button type="button" className="min-h-11 rounded-[var(--radius-control)] border border-border px-3 py-2 text-sm font-semibold text-brand-ink" onClick={() => setSelectedSummaryEmployee({ userId: r.userId, name: r.name })}>Xem chi tiết</button>} />)}</MobileCardList></div>
           <div className="hidden md:block table-scroll rounded-lg border border-slate-200" tabIndex={0} aria-label="Bảng tổng công theo tháng, cuộn ngang để xem thêm">
           <table className="data-table min-w-[760px] text-left text-sm">
             <thead className="bg-slate-50">
@@ -763,8 +769,8 @@ function AttendancePageContent() {
               {(isOrganizationView ? monthlySummary.filter((r) => isAttendanceListedStaff({ full_name: r.name, roleCode: "employee" })) : monthlySummary).map((r) => (
                 <tr key={`sum-${r.userId}`} className="border-t cursor-pointer" onClick={() => setSelectedSummaryEmployee({ userId: r.userId, name: r.name })} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setSelectedSummaryEmployee({ userId: r.userId, name: r.name }); } }} tabIndex={0} aria-label={`Xem chi tiết chấm công của ${r.name}`}>
                   <td className="px-3 py-2 font-semibold text-orange-700 underline-offset-2 hover:underline">{r.name}</td>
-                  <td className="px-3 py-2 text-right">{r.daysPresent}</td>
-                  <td className="px-3 py-2 text-right">{r.leaveWithPermission}</td>
+                  <td className="px-3 py-2 text-right">{formatLeaveDays(r.daysPresent)}</td>
+                  <td className="px-3 py-2 text-right">{formatLeaveDays(r.leaveWithPermission)}</td>
                   <td className="px-3 py-2 text-right">{r.leaveWithoutPermission}</td>
                   <td className="px-3 py-2 text-right">{r.businessDays}</td>
                 </tr>

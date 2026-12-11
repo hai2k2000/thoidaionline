@@ -120,3 +120,11 @@ test("project deadline sorting puts undated tasks last without mutating input", 
  assert.deepEqual(items.map(t=>t.id),['early','late','none1','none2']);
  assert.equal(tasks[0].id,'none1');
 });
+
+test("recipient picker dropdown is not clipped by the CHỌN NGƯỜI NHẬN VIỆC panel", async () => {
+  const form = await read("CanonicalAssignmentForm.tsx");
+  const section = form.match(/<section aria-labelledby="recipient-heading" className="([^"]+)"/);
+  assert.ok(section, "recipient section exists");
+  assert.doesNotMatch(section[1], /\boverflow-(hidden|clip|auto|scroll)\b/);
+  assert.match(form, /id="recipient-options" role="listbox"/);
+});

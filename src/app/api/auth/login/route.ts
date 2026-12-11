@@ -21,7 +21,7 @@ export async function POST(request: Request) {
 
   const source = request.headers.get("x-real-ip")?.trim() || "unknown";
   const throttleKey = `${source}:${identifier}`;
-  const throttle = consumeLoginAttempt(throttleKey);
+  const throttle = consumeLoginAttempt(throttleKey, identifier);
   if (!throttle.allowed) {
     return NextResponse.json(
       { error: "Thử đăng nhập quá nhiều lần. Vui lòng thử lại sau." },
@@ -41,7 +41,7 @@ export async function POST(request: Request) {
   if (!authenticated) {
     return NextResponse.json({ error: "Sai tài khoản hoặc mật khẩu." }, { status: 401 });
   }
-  clearLoginAttempts(throttleKey);
+  clearLoginAttempts(throttleKey, identifier);
 
   const response = NextResponse.json({ ok: true, mustChangePassword: false });
   response.cookies.set(

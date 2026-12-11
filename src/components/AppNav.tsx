@@ -139,11 +139,8 @@ function NavContent({
 }) {
   const configurationActive = navigation.configuration.some((item) =>
     isNavigationActive(currentPath, item.href));
-  const workScheduleActive = navigation.primary.some((item) =>
-    ["work-schedule", "work-schedule-leader", "work-schedule-staff", "duty-schedule", "online-work"].includes(item.id) && isNavigationActive(currentPath, item.href));
   const journalismActive = navigation.journalism.some((item) => isNavigationActive(currentPath, item.href));
   const [configurationOpen, setConfigurationOpen] = useState(configurationActive);
-  const [workScheduleOpen, setWorkScheduleOpen] = useState(workScheduleActive);
   const [journalismOpen, setJournalismOpen] = useState(journalismActive);
   const [accountOpen, setAccountOpen] = useState(true);
   const groupedNavigation = groupPhase2Navigation(navigation);

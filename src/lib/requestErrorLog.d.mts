@@ -1,0 +1,1 @@
+export function formatRequestError(error: unknown, request: { path?: string; method?: string } | undefined, context: { routePath?: string; routeType?: string; renderSource?: string } | undefined, now?: Date): string;

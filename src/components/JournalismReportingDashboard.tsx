@@ -6,7 +6,7 @@ import { journalismReportingHref } from "@/lib/journalismReportingFilters.mjs";
 import { journalismPublicationStatusLabels, journalismTaskStatusLabels, journalismVerificationStatusLabels } from "@/lib/journalismUi.mjs";
 import type { JournalismReportingQuery } from "@/lib/journalismReportingRepository";
 import type { JournalismReportingResult } from "@/lib/journalismReportingRepository";
-import { JournalismPublicationCards, JournalismReportCards } from "@/components/mobile/JournalismReportCards";
+import { JournalismReportCards } from "@/components/mobile/JournalismReportCards";
 
 const verificationLabels: Record<string, string> = journalismVerificationStatusLabels;
 const statusLabels: Record<string, string> = journalismTaskStatusLabels;

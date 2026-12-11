@@ -5,3 +5,16 @@ export async function register() {
   const { startPushDispatcher } = await import("@/lib/push/runtime");
   startPushDispatcher();
 }
+
+export async function onRequestError(
+  error: unknown,
+  request: { path: string; method: string },
+  context: { routePath: string; routeType: string; renderSource?: string },
+) {
+  try {
+    const { formatRequestError } = await import("@/lib/requestErrorLog.mjs");
+    console.error(formatRequestError(error, request, context));
+  } catch {
+    // Logging must never turn into a second failure.
+  }
+}
