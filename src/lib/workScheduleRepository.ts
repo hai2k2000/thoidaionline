@@ -101,6 +101,19 @@ export const workScheduleRepository = {
     };
   },
 
+  // Kế hoạch cá nhân của người khác, theo quyền schedule.view_all:
+  // "all" thấy toàn cơ quan, "department" chỉ thấy người tạo cùng phòng.
+  async listPersonalOfOthers(from: string, to: string, scope: "department" | "all", departmentId: string | null) {
+    if (scope === "department" && !departmentId) return { ok: true as const, rows: [] };
+    let query = serverSupabase.from("work_schedules").select(fields)
+      .eq("schedule_scope", "personal")
+      .or("approval_status.is.null,approval_status.neq.CANCELLED")
+      .lte("work_date", to).gte("end_date", from);
+    if (scope === "department") query = query.eq("creator.department_id", departmentId ?? "");
+    const { data, error } = await query.order("work_date").order("start_time");
+    return error ? { ok: false as const, error } : { ok: true as const, rows: data ?? [] };
+  },
+
   async listReviewablePersonal(actorId: string) {
     const reviewable = await serverSupabase.rpc("api_list_reviewable_personal_plans", { p_actor: actorId });
     if (reviewable.error) return { ok: false as const, error: reviewable.error };
