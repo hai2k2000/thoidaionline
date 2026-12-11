@@ -20,6 +20,7 @@ export const RBAC_PERMISSION_CODES = [
   "leave.view_self",
   "leave.approve",
   "schedule.view_self",
+  "schedule.view_all",
   "schedule.business.approve",
   "schedule.event.approve",
   "asset.view",

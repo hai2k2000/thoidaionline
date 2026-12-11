@@ -27,7 +27,7 @@ export const PERMISSION_GROUP_DEFINITIONS = [
   { key: "asset", label: "Tài sản", matches: (code) => code.startsWith("asset.") },
   { key: "communication", label: announcementCopy.permissionGroup, matches: (code) => code === "announcement.manage" || code === "library.manage" },
   { key: "attendance", label: "Chấm công & nghỉ phép", matches: (code) => code.startsWith("attendance.") || code === "leave.view_self" },
-  { key: "schedule", label: "Lịch & kế hoạch", matches: (code) => code === "schedule.view_self" },
+  { key: "schedule", label: "Lịch & kế hoạch", matches: (code) => code === "schedule.view_self" || code === "schedule.view_all" },
   { key: "journalism", label: "Báo chí", matches: (code) => code.startsWith("journalism.") },
   { key: "staff", label: "Nhân sự & quản trị", matches: (code) => code.startsWith("staff.") || code === "permission.manage" || code.startsWith("evaluation.") },
   { key: "approval", label: "Phê duyệt đơn và kế hoạch", matches: (code) => APPROVAL_PERMISSION_CODES.includes(code) },

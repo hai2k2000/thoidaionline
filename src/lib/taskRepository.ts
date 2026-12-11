@@ -458,6 +458,18 @@ const mutation = async <T>(
   return error ? fail(error) : ok(data as T);
 };
 
+// Assignment RPCs: keep the database message so rpcFailure can map known
+// errors (for example reviewer_leadership_required) instead of a bare forbidden.
+const assignmentMutation = async <T>(
+  name: string,
+  args: Record<string, unknown>,
+): Promise<RepositoryResult<T>> => {
+  const { data, error } = await serverSupabase.rpc(name, args);
+  return error
+    ? { ok: false, error: { code: error.code ?? null, message: error.message ?? null } }
+    : ok(data as T);
+};
+
 const toAccess = (row: TaskAccessRow): TaskAccessSnapshot => ({
   id: row.id,
   projectId: row.project_id,
@@ -948,7 +960,7 @@ export const taskRepository: TaskRepository = {
     },
   ),
 
-  assign: (actorId, input: AssignedTaskInput) => mutation(
+  assign: (actorId, input: AssignedTaskInput) => assignmentMutation(
     "api_assign_task_v2",
     {
       p_actor_id: actorId,
@@ -970,7 +982,7 @@ export const taskRepository: TaskRepository = {
   ),
 
   assignBatch: async (actorId, input) => {
-    const result = await mutation<TaskAssignmentBatchResult>(
+    const result = await assignmentMutation<TaskAssignmentBatchResult>(
       "api_assign_task_batch_v1",
       {
         p_actor_id: actorId,
