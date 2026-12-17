@@ -5,7 +5,7 @@ import { normalizeQuickReportRow } from "./quickReportContract.mjs";
 
 export const AI_ASSISTANT_ROLES = Object.freeze(["tong_bien_tap", "admin"]);
 export const AI_ASSISTANT_MAX_HISTORY = 20;
-export const AI_ASSISTANT_MAX_MESSAGE_CHARS = 4000;
+export const AI_ASSISTANT_MAX_MESSAGE_CHARS = 12000;
 export const AI_ASSISTANT_TIME_ZONE = "Asia/Ho_Chi_Minh";
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
