@@ -4,6 +4,8 @@ import type Anthropic from "@anthropic-ai/sdk";
 import type { AuthorizationActor } from "@/lib/authorization";
 import { createAssetRepository } from "@/lib/assetRepository";
 import { dutyTaskRepository } from "@/lib/dutyTaskRepository";
+import { listVisibleDatabaseRecords } from "@/lib/databaseManagement/repository";
+import { presentStatus } from "@/lib/databaseManagement/recordsListPresentation.mjs";
 import { serverSupabase } from "@/lib/serverSupabase";
 import { taskAssignmentRepository } from "@/lib/taskAssignmentRepository";
 import {
@@ -147,6 +149,20 @@ export const assistantTools: Anthropic.Beta.BetaTool[] = [
   },
 ];
 
+const databaseTools: Anthropic.Beta.BetaTool[] = [
+  {
+    name: "tra_co_so_du_lieu",
+    description: "Tìm hồ sơ trong Cơ sở dữ liệu (CSDL) của cơ quan: hợp đồng, hồ sơ, bài, tư liệu... Chỉ thấy đúng những hồ sơ tài khoản này xem được trên trang Cơ sở dữ liệu. Trả về mã, tiêu đề, loại, danh mục, trạng thái, phòng ban, ngày cập nhật và đường dẫn mở hồ sơ; không đọc nội dung tệp đính kèm. Kết quả mới cập nhật trước.",
+    input_schema: object({
+      tu_khoa: { type: "string", description: "Từ khoá tìm trong mã, tiêu đề, tóm tắt (ví dụ: hợp đồng quảng cáo)." },
+      trang_thai: { type: "string", enum: ["draft", "pending_review", "approved", "archived"] },
+      phong_ban_id: uuid,
+      tu: { ...date, description: "Cập nhật từ ngày (YYYY-MM-DD)." },
+      den: { ...date, description: "Cập nhật đến ngày (YYYY-MM-DD)." },
+    }),
+  },
+];
+
 const documentTools: Anthropic.Beta.BetaTool[] = [
   {
     name: "tra_tai_lieu",
@@ -175,6 +191,7 @@ const assetTools: Anthropic.Beta.BetaTool[] = [
 export function toolsForModules(modules: readonly string[]) {
   return [
     ...assistantTools,
+    ...databaseTools,
     ...(modules.includes("documents") ? documentTools : []),
     ...(modules.includes("assets") ? assetTools : []),
   ];
@@ -551,6 +568,55 @@ async function evaluationSummary(input: Record<string, unknown>, context: Assist
 
 const likeTerm = (value: string) => `%${value.replace(/[%_,()]/g, " ").slice(0, 100)}%`;
 
+async function databaseRecords(input: Record<string, unknown>, context: AssistantToolContext): Promise<ToolResult> {
+  const from = str(input.tu); const to = str(input.den);
+  if ((from && !isDateString(from)) || (to && !isDateString(to))) return failure("Ngày phải có dạng YYYY-MM-DD.");
+  try {
+    // api_search_database_records applies the same per-actor visibility as the Cơ sở dữ liệu page.
+    const rows = await listVisibleDatabaseRecords({
+      id: context.actor.id,
+      department_id: context.actor.departmentId ?? null,
+      role_code: context.actor.roleCode,
+      rbacPermissions: [...context.actor.rbacPermissions],
+    }, {
+      q: str(input.tu_khoa),
+      status: str(input.trang_thai),
+      departmentId: str(input.phong_ban_id),
+      updatedFrom: from,
+      updatedTo: to,
+      limit: 30,
+      sort: "updated_at",
+      sortDir: "desc",
+    });
+    const departments = await departmentNames(rows.map((row) => row.department_id));
+    return json({
+      tong_so: Number(rows[0]?.total_count ?? rows.length),
+      ho_so: rows.map((row) => ({
+        ma: row.record_code,
+        tieu_de: row.title,
+        tom_tat: row.summary?.slice(0, 300) ?? null,
+        loai: row.record_type_name ?? null,
+        danh_muc: [row.category_name, row.subcategory_name].filter(Boolean).join(" / ") || null,
+        trang_thai: presentStatus(row.status),
+        phong_ban: row.department_id ? departments.get(row.department_id) ?? null : null,
+        tao_luc: row.created_at?.slice(0, 10) ?? null,
+        cap_nhat: row.updated_at?.slice(0, 10) ?? null,
+        tep_dinh_kem: row.attachments.files + row.attachments.images,
+        link: `/database/records/${row.id}`,
+      })),
+    });
+  } catch {
+    return failure("Không tra được Cơ sở dữ liệu.");
+  }
+}
+
+async function departmentNames(ids: Array<string | null>) {
+  const unique = [...new Set(ids.filter((id): id is string => Boolean(id)))];
+  if (!unique.length) return new Map<string, string>();
+  const { data } = await serverSupabase.from("departments").select("id,name").in("id", unique);
+  return new Map((data ?? []).map((row) => [row.id as string, row.name as string]));
+}
+
 async function documents(input: Record<string, unknown>, context: AssistantToolContext): Promise<ToolResult> {
   let query = serverSupabase.from("official_documents")
     .select("doc_code,direction,title,summary,issuer,received_date,signed_date,urgency,status,processing_deadline,owner:staff_users!official_documents_owner_user_id_fkey(full_name),departments(name)")
@@ -653,6 +719,8 @@ export async function runAssistantTool(name: string, rawInput: unknown, context:
         return await taskDetail(input);
       case "tong_hop_danh_gia":
         return await evaluationSummary(input, context);
+      case "tra_co_so_du_lieu":
+        return await databaseRecords(input, context);
       case "tra_tai_lieu":
         return context.modules.includes("documents") ? await documents(input, context) : failure("Vai trò này không được tra sổ tài liệu.");
       case "tra_tai_san":

@@ -9,7 +9,8 @@ import { useActionFeedback } from "@/components/ActionFeedbackProvider";
 import { responseErrorMessage } from "@/lib/actionFeedback";
 import { draftToAssignPayload, type TaskDraft } from "@/lib/aiAssistantPolicy.mjs";
 
-type DraftState = TaskDraft & { key: string; status: "draft" | "sending" | "assigned" | "dismissed"; taskId?: string; error?: string };
+type Assigner = { id: string; label: string };
+type DraftState = TaskDraft & { onBehalfOfId?: string; key: string; status: "draft" | "sending" | "assigned" | "dismissed"; taskId?: string; error?: string };
 type ChatMessage = { id: string; role: "user" | "assistant"; text: string; drafts?: DraftState[]; failed?: boolean };
 
 const SUGGESTIONS = [
@@ -23,7 +24,7 @@ const controlClass = "w-full rounded-lg border border-slate-300 bg-white px-3 py
 let sequence = 0;
 const nextId = () => `m${Date.now()}-${sequence += 1}`;
 
-export default function AiAssistantShell({ userLabel }: { userLabel: string }) {
+export default function AiAssistantShell({ userLabel, isAdmin = false }: { userLabel: string; isAdmin?: boolean }) {
   const router = useRouter();
   const { logout } = useAuth();
   const { notify } = useActionFeedback();
@@ -31,6 +32,17 @@ export default function AiAssistantShell({ userLabel }: { userLabel: string }) {
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const [assigners, setAssigners] = useState<Assigner[]>([]);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    const controller = new AbortController();
+    fetch("/api/tasks/assign", { signal: controller.signal })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data: { assigners?: Assigner[] } | null) => { if (data?.assigners) setAssigners(data.assigners); })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [isAdmin]);
 
   useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" }); }, [messages, busy]);
 
@@ -75,14 +87,21 @@ export default function AiAssistantShell({ userLabel }: { userLabel: string }) {
       updateDraft(draft.key, { error: "Cần có tên việc, ít nhất một yêu cầu, ngày và giờ hạn." });
       return;
     }
+    if (isAdmin && !draft.onBehalfOfId) {
+      updateDraft(draft.key, { error: "Tài khoản admin cần chọn Người giao việc (lãnh đạo giao việc này) trước khi giao." });
+      return;
+    }
     updateDraft(draft.key, { status: "sending", error: undefined });
     try {
       const response = await fetch("/api/tasks/assign", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify(draftToAssignPayload(draft)),
+        body: JSON.stringify(isAdmin ? { ...draftToAssignPayload(draft), onBehalfOfId: draft.onBehalfOfId } : draftToAssignPayload(draft)),
       });
-      if (!response.ok) throw new Error(await responseErrorMessage(response, response.status === 403 ? "Anh/chị không có quyền giao công việc này." : "Không thể tạo công việc."));
+      if (!response.ok) {
+        const base = await responseErrorMessage(response, response.status === 403 ? "Anh/chị không có quyền giao công việc này." : "Không thể tạo công việc.");
+        throw new Error(response.status === 400 ? `${base} Người giao việc có thể không được giao cho người hoặc phòng ban này; anh/chị thử chọn lại hoặc dùng trang Giao việc.` : base);
+      }
       const result = await response.json() as { task: { id: string } };
       updateDraft(draft.key, { status: "assigned", taskId: result.task.id });
       notify("success", `Đã giao "${draft.title}" cho ${draft.assigneeName}.`);
@@ -116,7 +135,7 @@ export default function AiAssistantShell({ userLabel }: { userLabel: string }) {
             <div className={`max-w-[92%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed sm:max-w-[80%] ${message.role === "user" ? "bg-orange-700 text-white" : message.failed ? "border border-red-200 bg-red-50 text-red-800" : "bg-slate-100 text-slate-900"}`}>
               {message.role === "user" ? <p className="whitespace-pre-wrap">{message.text}</p> : <RichText text={message.text} />}
             </div>
-            {message.drafts?.map((draft) => <DraftCard key={draft.key} draft={draft} onChange={(patch) => updateDraft(draft.key, patch)} onAssign={() => void assign(draft)} />)}
+            {message.drafts?.map((draft) => <DraftCard key={draft.key} draft={draft} assigners={isAdmin ? assigners : null} onChange={(patch) => updateDraft(draft.key, patch)} onAssign={() => void assign(draft)} />)}
           </div>)}
           {busy ? <div className="flex items-center gap-2 text-sm text-slate-500"><span className="h-2 w-2 animate-pulse rounded-full bg-orange-500" />Trợ lý đang tra cứu…</div> : null}
           <div ref={bottomRef} />
@@ -132,7 +151,7 @@ export default function AiAssistantShell({ userLabel }: { userLabel: string }) {
   </div>;
 }
 
-function DraftCard({ draft, onChange, onAssign }: { draft: DraftState; onChange: (patch: Partial<DraftState>) => void; onAssign: () => void }) {
+function DraftCard({ draft, assigners, onChange, onAssign }: { draft: DraftState; assigners: Assigner[] | null; onChange: (patch: Partial<DraftState>) => void; onAssign: () => void }) {
   if (draft.status === "dismissed") return <p className="text-xs text-slate-500">Đã bỏ phiếu “{draft.title}”.</p>;
   if (draft.status === "assigned") return <div className="w-full max-w-xl rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">
     Đã giao “{draft.title}” cho {draft.assigneeName}. {draft.taskId ? <Link href={`/tasks/${draft.taskId}`} className="font-semibold underline">Mở công việc</Link> : null}
@@ -153,8 +172,9 @@ function DraftCard({ draft, onChange, onAssign }: { draft: DraftState; onChange:
         <Row label="Người thực hiện">{draft.assigneeName}</Row>
         {draft.collaborators.length ? <Row label="Phối hợp">{draft.collaborators.map((item) => item.name).join(", ")}</Row> : null}
         {draft.watchers.length ? <Row label="Theo dõi thêm">{draft.watchers.map((item) => item.name).join(", ")}</Row> : null}
-        <Row label="Người duyệt">Anh/chị (người giao việc)</Row>
+        <Row label="Người duyệt">{assigners ? "Người giao việc được chọn bên dưới" : "Anh/chị (người giao việc)"}</Row>
       </dl>
+      {assigners ? <label className="grid gap-1 text-xs font-semibold text-slate-600">Người giao việc (admin nhập thay)<select value={draft.onBehalfOfId ?? ""} disabled={locked} onChange={(event) => onChange({ onBehalfOfId: event.target.value || undefined, error: undefined })} className={controlClass}><option value="">Chọn lãnh đạo giao việc</option>{assigners.map((person) => <option key={person.id} value={person.id}>{person.label}</option>)}</select></label> : null}
       {draft.error ? <p role="alert" className="text-sm text-red-700">{draft.error}</p> : null}
       <div className="flex gap-2">
         <button type="button" disabled={locked} onClick={onAssign} className="flex-1 rounded-lg bg-orange-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">{locked ? "Đang giao…" : "Giao việc"}</button>

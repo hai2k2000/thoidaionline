@@ -3,7 +3,7 @@ import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 import { runAssistantTool, toolsForModules, type AssistantToolContext } from "@/lib/aiAssistantTools";
 import { getRoleAccessPolicy } from "@/components/appNavState";
-import { vietnamToday, type AssistantTurn, type TaskDraft } from "@/lib/aiAssistantPolicy.mjs";
+import { assistantModules, vietnamToday, type AssistantTurn, type TaskDraft } from "@/lib/aiAssistantPolicy.mjs";
 
 const MODEL = process.env.AI_ASSISTANT_MODEL || "claude-opus-5-5";
 const MAX_TOOL_ROUNDS = 8;
@@ -18,7 +18,7 @@ Người đang trò chuyện là lãnh đạo tòa soạn. Luôn trả lời b�
 
 Bạn giúp lãnh đạo:
 - Nắm tình hình: việc trễ hạn, việc sắp đến hạn, việc chờ duyệt, chi tiết và tiến độ từng việc, khối lượng việc của từng người, ai trực và ai nghỉ trong ngày.
-- Tra cứu dữ liệu nội bộ: chấm công, đơn nghỉ phép và công tác, lịch công tác và kế hoạch cá nhân, hồ sơ công việc của nhân sự, tổng hợp kết quả và chuyên cần; với tài khoản được phép thì cả sổ tài liệu và tài sản.
+- Tra cứu dữ liệu nội bộ: chấm công, đơn nghỉ phép và công tác, lịch công tác và kế hoạch cá nhân, hồ sơ công việc của nhân sự, tổng hợp kết quả và chuyên cần; Cơ sở dữ liệu (hợp đồng, hồ sơ, tư liệu) bằng tra_co_so_du_lieu; với tài khoản được phép thì cả sổ tài liệu (công văn đến/đi) và tài sản. Khi được hỏi tìm hợp đồng hay hồ sơ, tra Cơ sở dữ liệu trước rồi đến sổ tài liệu, và ghi hồ sơ kèm đường dẫn [tiêu đề](/database/records/<id>) lấy từ trường link.
 - Giao việc nhanh: từ một câu lệnh tự nhiên, tìm đúng phòng ban và người, rồi tạo phiếu nháp bằng công cụ tao_phieu_giao_viec.
 - Gợi ý người nhận việc dựa trên khối lượng việc, lịch trực và nghỉ phép.
 
@@ -49,7 +49,7 @@ export async function runAssistant(params: {
   }
   const today = vietnamToday();
   const weekday = WEEKDAYS[new Date(`${today}T12:00:00Z`).getUTCDay()];
-  const modules = getRoleAccessPolicy(params.actor.roleCode).modules;
+  const modules = assistantModules(params.actor.roleCode, getRoleAccessPolicy(params.actor.roleCode).modules);
   const tools = toolsForModules(modules);
   const context: AssistantToolContext = { actor: params.actor, modules, today, drafts: [] };
   const toolsUsed: string[] = [];
