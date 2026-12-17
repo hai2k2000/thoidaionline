@@ -337,3 +337,10 @@ test("assistant reads attached minutes or dispatches and turns them into several
   assert.match(shell, /Giao tất cả/);
   assert.match(shell, /recognition\.lang = "vi-VN"/);
 });
+
+test("assistant declines off-topic questions in one sentence without calling tools", async () => {
+  const fs = await import("node:fs");
+  const agent = fs.readFileSync(new URL("./aiAssistantAgent.ts", import.meta.url), "utf8");
+  assert.equal(agent.match(/Phạm vi: chỉ hỗ trợ việc của Tạp chí Thời Đại/g)?.length, 2);
+  assert.match(agent, /KHÔNG gọi công cụ, chỉ trả lời đúng một câu/);
+});
