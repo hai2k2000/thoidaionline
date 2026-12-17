@@ -8,6 +8,7 @@ import { useAuth } from "@/lib/auth";
 import { useActionFeedback } from "@/components/ActionFeedbackProvider";
 import { responseErrorMessage } from "@/lib/actionFeedback";
 import { draftToAssignPayload, isSafeAssistantHref, type AssistantNavigation, type QuickReportDraft, type QuickReportDraftRow, type TaskDraft, type TaskReportDraft, type ProgressDraft, type LeaveDraft } from "@/lib/aiAssistantPolicy.mjs";
+import { SUPPORT_TICKET_CATEGORY_LABELS, type SupportTicketCategory, type SupportTicketInput } from "@/lib/supportTickets.mjs";
 
 type Assigner = { id: string; label: string };
 type Attachment = { name: string; mediaType: string; data: string; size: number };
@@ -43,7 +44,8 @@ type ReportState = TaskReportDraft & { key: string; status: "draft" | "sending";
 type SimpleState = { key: string; status: "draft" | "sending" | "sent" | "dismissed"; error?: string };
 type ProgressState = ProgressDraft & SimpleState;
 type LeaveState = LeaveDraft & SimpleState;
-type ChatMessage = { id: string; role: "user" | "assistant"; text: string; progressReports?: ProgressState[]; leaveRequests?: LeaveState[]; drafts?: DraftState[]; quickReports?: QuickState[]; taskReports?: ReportState[]; failed?: boolean; navigation?: AssistantNavigation };
+type SupportState = SupportTicketInput & SimpleState;
+type ChatMessage = { id: string; role: "user" | "assistant"; text: string; progressReports?: ProgressState[]; leaveRequests?: LeaveState[]; supportTickets?: SupportState[]; drafts?: DraftState[]; quickReports?: QuickState[]; taskReports?: ReportState[]; failed?: boolean; navigation?: AssistantNavigation };
 
 const QUICK_CATEGORIES: [string, string][] = [["computer", "CNTT / Máy tính"], ["network", "Mạng / Internet"], ["printer_device", "Máy in / Thiết bị"], ["facilities", "Điện / Cơ sở vật chất"], ["official_document", "Công văn"], ["administration", "Hành chính"], ["other", "Khác"]];
 
@@ -79,7 +81,7 @@ function loadStoredMessages(key: string): ChatMessage[] {
     const raw = window.sessionStorage.getItem(key);
     const parsed = raw ? JSON.parse(raw) as ChatMessage[] : [];
     // A draft that was mid-send when the page changed goes back to draft so it can be resent.
-    return Array.isArray(parsed) ? parsed.map((message) => ({ ...message, drafts: message.drafts?.map((draft) => draft.status === "sending" ? { ...draft, status: "draft" as const } : draft), quickReports: message.quickReports?.map((draft) => draft.status === "sending" ? { ...draft, status: "draft" as const } : draft), taskReports: message.taskReports?.map((report) => report.status === "sending" ? { ...report, status: "draft" as const } : report), progressReports: message.progressReports?.map((draft) => draft.status === "sending" ? { ...draft, status: "draft" as const } : draft), leaveRequests: message.leaveRequests?.map((draft) => draft.status === "sending" ? { ...draft, status: "draft" as const } : draft) })) : [];
+    return Array.isArray(parsed) ? parsed.map((message) => ({ ...message, drafts: message.drafts?.map((draft) => draft.status === "sending" ? { ...draft, status: "draft" as const } : draft), quickReports: message.quickReports?.map((draft) => draft.status === "sending" ? { ...draft, status: "draft" as const } : draft), taskReports: message.taskReports?.map((report) => report.status === "sending" ? { ...report, status: "draft" as const } : report), progressReports: message.progressReports?.map((draft) => draft.status === "sending" ? { ...draft, status: "draft" as const } : draft), leaveRequests: message.leaveRequests?.map((draft) => draft.status === "sending" ? { ...draft, status: "draft" as const } : draft), supportTickets: message.supportTickets?.map((draft) => draft.status === "sending" ? { ...draft, status: "draft" as const } : draft) })) : [];
   } catch {
     return [];
   }
@@ -224,7 +226,7 @@ export function AiAssistantChat({ address = "anh/chị", isAdmin = false, compac
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ messages: history.map((item) => ({ role: item.role, text: item.text })), ...(file ? { attachment: { name: file.name, mediaType: file.mediaType, data: file.data } } : {}) }),
       });
-      const payload = await response.json().catch(() => null) as { ok?: boolean; text?: string; drafts?: TaskDraft[]; quickReports?: QuickReportDraft[]; taskReports?: TaskReportDraft[]; progressReports?: ProgressDraft[]; leaveRequests?: LeaveDraft[]; navigation?: AssistantNavigation } | null;
+      const payload = await response.json().catch(() => null) as { ok?: boolean; text?: string; drafts?: TaskDraft[]; quickReports?: QuickReportDraft[]; taskReports?: TaskReportDraft[]; progressReports?: ProgressDraft[]; leaveRequests?: LeaveDraft[]; supportTickets?: SupportTicketInput[]; navigation?: AssistantNavigation } | null;
       if (!payload?.text) throw new Error(response.status === 413 ? "Tệp quá lớn để gửi." : response.status === 403 ? "Tài khoản không có quyền dùng Trợ lý AI." : "Trợ lý AI tạm thời không phản hồi.");
       setMessages((current) => [...current, {
         id: nextId(),
@@ -234,6 +236,7 @@ export function AiAssistantChat({ address = "anh/chị", isAdmin = false, compac
         drafts: (payload.drafts ?? []).map((draft, index) => ({ ...draft, key: `${nextId()}-${index}`, status: "draft" })),
         progressReports: (payload.progressReports ?? []).map((draft, index) => ({ ...draft, key: `${nextId()}-p${index}`, status: "draft" })),
         leaveRequests: (payload.leaveRequests ?? []).map((draft, index) => ({ ...draft, key: `${nextId()}-l${index}`, status: "draft" })),
+        supportTickets: (payload.supportTickets ?? []).map((draft, index) => ({ ...draft, key: `${nextId()}-s${index}`, status: "draft" })),
         taskReports: (payload.taskReports ?? []).map((report, index) => ({ ...report, key: `${nextId()}-r${index}`, status: "draft" })),
         quickReports: (payload.quickReports ?? []).map((draft, index) => ({ ...draft, key: `${nextId()}-q${index}`, requestId: crypto.randomUUID(), status: "draft" })),
         ...(payload.navigation && isSafeAssistantHref(payload.navigation.href) ? { navigation: payload.navigation } : {}),
@@ -318,13 +321,13 @@ export function AiAssistantChat({ address = "anh/chị", isAdmin = false, compac
     }
   };
 
-  const updateSimple = <K extends "progressReports" | "leaveRequests">(field: K, key: string, patch: Partial<ProgressState & LeaveState>) => setMessages((current) => current.map((message) => {
+  const updateSimple = <K extends "progressReports" | "leaveRequests" | "supportTickets">(field: K, key: string, patch: Partial<ProgressState & LeaveState & SupportState>) => setMessages((current) => current.map((message) => {
     const list = message[field] as SimpleState[] | undefined;
     return list?.some((item) => item.key === key) ? { ...message, [field]: list.map((item) => item.key === key ? { ...item, ...patch } : item) } : message;
   }));
 
   /** Gửi phiếu nháp khi người dùng bấm: đúng API của trang chi tiết việc / Nghỉ phép. */
-  const sendSimple = async (field: "progressReports" | "leaveRequests", draft: ProgressState | LeaveState, path: string, body: object, success: string) => {
+  const sendSimple = async (field: "progressReports" | "leaveRequests" | "supportTickets", draft: ProgressState | LeaveState | SupportState, path: string, body: object, success: string) => {
     updateSimple(field, draft.key, { status: "sending", error: undefined });
     try {
       const response = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -338,6 +341,24 @@ export function AiAssistantChat({ address = "anh/chị", isAdmin = false, compac
       notify("error", text);
     }
   };
+
+  /** Lỗi khi hỏi trợ lý: hiện phiếu nháp gửi Admin ngay dưới tin lỗi, người dùng sửa rồi bấm Gửi Admin. */
+  const reportFailure = (messageId: string) => setMessages((current) => {
+    const index = current.findIndex((item) => item.id === messageId);
+    const failedMessage = current[index];
+    if (!failedMessage || failedMessage.supportTickets?.length) return current;
+    const question = [...current.slice(0, index)].reverse().find((item) => item.role === "user")?.text ?? "";
+    const draft: SupportState = {
+      key: `${nextId()}-s`,
+      status: "draft",
+      title: "Trợ lý AI báo lỗi khi trả lời",
+      description: `Câu hỏi: ${question.slice(0, 1500)}\nThông báo lỗi: ${failedMessage.text.slice(0, 500)}`,
+      category: "loi",
+      context: null,
+      page: null,
+    };
+    return current.map((item) => item.id === messageId ? { ...item, supportTickets: [draft] } : item);
+  });
 
   const updateReport = (key: string, patch: Partial<ReportState>) => setMessages((current) => current.map((message) => (
     message.taskReports?.some((report) => report.key === key)
@@ -408,6 +429,8 @@ export function AiAssistantChat({ address = "anh/chị", isAdmin = false, compac
             {message.navigation ? <Link href={message.navigation.href} className="inline-flex items-center gap-1.5 rounded-full border border-orange-200 bg-orange-50 px-3 py-1 text-xs font-semibold text-orange-800 hover:bg-orange-100"><span aria-hidden="true">↗</span>Đã mở: {message.navigation.label}</Link> : null}
             {message.progressReports?.map((draft) => <ProgressCard key={draft.key} draft={draft} onChange={(patch) => updateSimple("progressReports", draft.key, patch)} onSend={() => void sendSimple("progressReports", draft, `/api/tasks/${draft.taskId}/progress-reports`, { reportedOn: draft.reportedOn, reportStatus: draft.reportStatus, progressText: draft.progressText, blockers: draft.blockers || null }, "Đã gửi báo cáo tiến độ.")} />)}
             {message.leaveRequests?.map((draft) => <LeaveCard key={draft.key} draft={draft} onChange={(patch) => updateSimple("leaveRequests", draft.key, patch)} onSend={() => void sendSimple("leaveRequests", draft, "/api/leave-requests", { startDate: draft.startDate, endDate: draft.endDate, startPeriod: draft.startPeriod, endPeriod: draft.endPeriod, leaveType: draft.leaveType, reason: draft.reason }, "Đã gửi đơn, chờ duyệt.")} />)}
+            {message.supportTickets?.map((draft) => <SupportCard key={draft.key} draft={draft} onChange={(patch) => updateSimple("supportTickets", draft.key, patch)} onSend={() => void sendSimple("supportTickets", draft, "/api/support-tickets", { title: draft.title, description: draft.description, category: draft.category, context: draft.context, page: window.location.pathname, source: "ai" }, "Đã gửi ticket cho Admin.")} />)}
+            {message.failed && message.role === "assistant" && !message.supportTickets?.length ? <button type="button" onClick={() => reportFailure(message.id)} className="text-xs font-semibold text-red-700 underline hover:text-red-900">Gửi lỗi này cho Admin</button> : null}
             {message.taskReports?.map((report) => <TaskReportCard key={report.key} report={report} onChange={(patch) => updateReport(report.key, patch)} onDownload={() => void downloadReport(report)} />)}
             {message.quickReports?.map((draft) => <QuickReportCard key={draft.key} draft={draft} onChange={(patch) => updateQuick(draft.key, patch)} onSave={() => void saveQuick(draft)} />)}
             {(message.drafts?.filter((draft) => draft.status === "draft").length ?? 0) >= 2 ? <div className="flex w-full max-w-xl flex-wrap items-center justify-between gap-2 rounded-xl border border-orange-200 bg-orange-50 px-3 py-2 text-sm">
@@ -557,6 +580,18 @@ function LeaveCard({ draft, onChange, onSend }: { draft: LeaveState; onChange: (
       <label className={label}>Buổi<select value={draft.endPeriod} onChange={(event) => onChange({ endPeriod: event.target.value as LeaveDraft["endPeriod"] })} className={controlClass}>{PERIOD_LABELS.map(([value, text]) => <option key={value} value={value}>{text}</option>)}</select></label>
     </div>
     <label className={label}>Lý do<textarea value={draft.reason} maxLength={1000} onChange={(event) => onChange({ reason: event.target.value, error: undefined })} className={`${controlClass} min-h-14`} /></label>
+  </CardShell>;
+}
+
+const SUPPORT_CATEGORY_OPTIONS = Object.entries(SUPPORT_TICKET_CATEGORY_LABELS) as [SupportTicketCategory, string][];
+
+function SupportCard({ draft, onChange, onSend }: { draft: SupportState; onChange: (patch: Partial<SupportState>) => void; onSend: () => void }) {
+  const label = "grid gap-1 text-xs font-semibold text-slate-600";
+  return <CardShell title="Gửi Admin xử lý" status={draft.status} error={draft.error} sendLabel="Gửi Admin" onSend={onSend} onDismiss={() => onChange({ status: "dismissed" })}
+    done={<>Đã gửi ticket “{draft.title}” cho Admin. <Link href="/support-tickets" className="font-semibold underline">Theo dõi ở trang Ticket hỗ trợ</Link></>}>
+    <label className={label}>Tiêu đề<input value={draft.title} maxLength={200} onChange={(event) => onChange({ title: event.target.value, error: undefined })} className={controlClass} /></label>
+    <label className={label}>Loại<select value={draft.category} onChange={(event) => onChange({ category: event.target.value as SupportTicketCategory })} className={controlClass}>{SUPPORT_CATEGORY_OPTIONS.map(([value, text]) => <option key={value} value={value}>{text}</option>)}</select></label>
+    <label className={label}>Mô tả cho Admin<textarea value={draft.description} maxLength={4000} onChange={(event) => onChange({ description: event.target.value, error: undefined })} className={`${controlClass} min-h-20`} /></label>
   </CardShell>;
 }
 

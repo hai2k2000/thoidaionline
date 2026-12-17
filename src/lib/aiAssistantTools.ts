@@ -10,6 +10,8 @@ import { presentStatus } from "@/lib/databaseManagement/recordsListPresentation.
 import { serverSupabase } from "@/lib/serverSupabase";
 import { taskAssignmentRepository } from "@/lib/taskAssignmentRepository";
 import { addMemory, removeMemory } from "@/lib/aiAssistantMemory";
+import { loadSystemStatus } from "@/lib/aiAssistantSystemStatus";
+import { validateSupportTicket, type SupportTicketInput } from "@/lib/supportTickets.mjs";
 import {
   addDays,
   isDateString,
@@ -49,6 +51,8 @@ export type AssistantToolContext = {
   /** Phiếu nháp báo tiến độ / đơn xin nghỉ; người dùng bấm Gửi mới ghi. */
   progressReports?: ProgressDraft[];
   leaveRequests?: LeaveDraft[];
+  /** Phiếu nháp ticket gửi Admin; người dùng bấm Gửi Admin mới tạo ticket. */
+  supportTickets?: SupportTicketInput[];
   /** Trang cần mở trên màn hình chính sau lượt trả lời (lần gọi mo_trang cuối cùng). */
   navigation?: AssistantNavigation;
   options?: Options;
@@ -189,6 +193,29 @@ const memoryTools: Anthropic.Beta.BetaTool[] = [
   },
 ];
 
+/** Gửi lỗi hoặc yêu cầu cho Admin: chỉ tạo phiếu nháp, người dùng bấm Gửi Admin. */
+const supportTools: Anthropic.Beta.BetaTool[] = [
+  {
+    name: "gui_yeu_cau_ho_tro",
+    description: "Tạo phiếu NHÁP ticket gửi Admin khi em không làm được yêu cầu của người dùng, một công cụ báo lỗi, hoặc người dùng báo phần mềm bị lỗi. CHỈ gọi sau khi đã hỏi \"Anh/chị có muốn em gửi vấn đề này cho Admin xử lý không?\" và người dùng đồng ý. Phiếu hiện trong khung chat; người dùng bấm Gửi Admin mới tạo ticket.",
+    input_schema: object({
+      tieu_de: { type: "string", description: "Tóm tắt vấn đề, tối đa 200 ký tự (ví dụ: Không xuất được báo cáo Word tuần 51)." },
+      mo_ta: { type: "string", description: "Người dùng muốn làm gì, đã xảy ra gì, thông báo lỗi nếu có. Viết rõ để Admin hiểu mà không cần hỏi lại." },
+      loai: { type: "string", enum: ["loi", "yeu_cau", "khac"], description: "loi = phần mềm/thao tác bị lỗi; yeu_cau = tính năng chưa có hoặc cần Admin cấp quyền, sửa dữ liệu." },
+      ngu_canh: { type: "string", description: "Chi tiết kỹ thuật cho Admin: công cụ nào lỗi, thông báo lỗi, trang đang mở. Không ghi mật khẩu, số giấy tờ." },
+    }, ["tieu_de", "mo_ta", "loai"]),
+  },
+];
+
+/** Chỉ Admin: tình trạng phần mềm (phiên bản, máy chủ, lỗi, chi phí AI, ticket). */
+const adminTools: Anthropic.Beta.BetaTool[] = [
+  {
+    name: "tinh_trang_he_thong",
+    description: "Báo tình trạng phần mềm Thời Đại Work: phiên bản đang chạy và lúc cập nhật, ổ đĩa, RAM, tải CPU, số người dùng hôm nay, lượt hỏi và lỗi Trợ lý AI 24 giờ qua, chi phí AI tháng so với ngân sách, ticket hỗ trợ chưa xử lý. Dùng khi Admin hỏi hệ thống, phần mềm, máy chủ thế nào. Trả lời gọn: tình trạng chung trước (ổn hay có vấn đề), rồi các điểm cần chú ý (ổ đĩa dưới 10%, lỗi nhiều, vượt ngân sách, ticket mới).",
+    input_schema: object({}),
+  },
+];
+
 const navigationTools: Anthropic.Beta.BetaTool[] = [
   {
     name: "mo_trang",
@@ -314,13 +341,15 @@ const assetTools: Anthropic.Beta.BetaTool[] = [
 ];
 
 /** Tools for a role: work/HR tools always; documents and assets only where the role's module policy allows. */
-export function toolsForModules(modules: readonly string[], scope: "leader" | "self" = "leader", canQuickReport = false) {
+export function toolsForModules(modules: readonly string[], scope: "leader" | "self" = "leader", canQuickReport = false, isAdmin = false) {
   const quick = canQuickReport ? quickReportTools : [];
   if (scope === "self") {
-    return [...memoryTools, ...assistantTools, ...quick, ...selfServiceTools, ...taskReportTools, ...navigationTools, ...databaseTools].filter((tool) => AI_ASSISTANT_SELF_TOOLS.includes(tool.name));
+    return [...memoryTools, ...supportTools, ...assistantTools, ...quick, ...selfServiceTools, ...taskReportTools, ...navigationTools, ...databaseTools].filter((tool) => AI_ASSISTANT_SELF_TOOLS.includes(tool.name));
   }
   return [
     ...memoryTools,
+    ...supportTools,
+    ...(isAdmin ? adminTools : []),
     ...quick,
     ...selfServiceTools,
     ...taskReportTools,
@@ -922,6 +951,15 @@ export async function runAssistantTool(name: string, rawInput: unknown, context:
         if (!id || !/^[0-9a-f-]{36}$/i.test(id)) return failure("Thiếu id ghi nhớ.");
         return await removeMemory(context.actor.id, id) ? json({ ket_qua: "Đã xoá ghi nhớ." }) : failure("Không tìm thấy ghi nhớ này.");
       }
+      case "gui_yeu_cau_ho_tro": {
+        const result = validateSupportTicket(input);
+        if (!result.ok) return failure(result.error);
+        context.supportTickets = [...(context.supportTickets ?? []), result.ticket].slice(-2);
+        return json({ ket_qua: "Đã hiện phiếu gửi Admin trong khung chat. CHƯA gửi cho tới khi người dùng bấm \"Gửi Admin\". Sau khi gửi, người dùng theo dõi ở trang Ticket hỗ trợ (/support-tickets).", phieu: result.ticket });
+      }
+      case "tinh_trang_he_thong":
+        if (context.actor.roleCode !== "admin") return failure("Chỉ Admin xem được tình trạng hệ thống.");
+        return json(await loadSystemStatus());
       case "mo_trang": {
         const result = buildAssistantNavigation(input);
         if (!result.ok) return failure(result.error);

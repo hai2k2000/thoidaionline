@@ -37,9 +37,9 @@ export function assistantScope(roleCode) {
 }
 
 /** Công cụ được dùng ở chế độ cá nhân (nhân viên dùng thử). */
-export const AI_ASSISTANT_SELF_TOOLS = Object.freeze(["ghi_nho", "quen_ghi_nho", "bao_tien_do", "xin_nghi", "xuat_bao_cao_cong_viec", "bao_viec_phat_sinh", "xem_cong_viec", "chi_tiet_cong_viec", "tra_cham_cong", "tra_nghi_phep", "tra_co_so_du_lieu", "mo_trang"]);
+export const AI_ASSISTANT_SELF_TOOLS = Object.freeze(["ghi_nho", "quen_ghi_nho", "gui_yeu_cau_ho_tro", "bao_tien_do", "xin_nghi", "xuat_bao_cao_cong_viec", "bao_viec_phat_sinh", "xem_cong_viec", "chi_tiet_cong_viec", "tra_cham_cong", "tra_nghi_phep", "tra_co_so_du_lieu", "mo_trang"]);
 /** Trang nhân viên được nhờ mở (không có trang chỉ dành cho lãnh đạo). */
-export const AI_ASSISTANT_SELF_PAGES = Object.freeze(["bao_viec_phat_sinh", "tong_quan", "danh_sach_cong_viec", "bao_cao_cong_viec", "cham_cong", "lich_lam_viec", "lich_truc", "lam_viec_online", "thong_bao", "co_so_du_lieu", "chi_tiet_cong_viec", "chi_tiet_ho_so"]);
+export const AI_ASSISTANT_SELF_PAGES = Object.freeze(["bao_viec_phat_sinh", "tong_quan", "danh_sach_cong_viec", "bao_cao_cong_viec", "cham_cong", "lich_lam_viec", "lich_truc", "lam_viec_online", "thong_bao", "ticket_ho_tro", "co_so_du_lieu", "chi_tiet_cong_viec", "chi_tiet_ho_so"]);
 
 /** Today's date (YYYY-MM-DD) in Vietnam time. */
 /** Trợ lý AI: TBT được tra thêm Sổ tài liệu và tài sản (chỉ đọc, không gồm tài liệu mật). */
@@ -94,6 +94,7 @@ export const AI_ASSISTANT_PAGES = Object.freeze({
   tai_lieu: { path: "/documents", label: "Sổ tài liệu" },
   co_so_du_lieu: { path: "/database/records", label: "Cơ sở dữ liệu" },
   thu_vien: { path: "/library", label: "Thư viện" },
+  ticket_ho_tro: { path: "/support-tickets", label: "Ticket hỗ trợ" },
   chi_tiet_cong_viec: { path: "/tasks/:id", label: "Chi tiết công việc" },
   chi_tiet_ho_so: { path: "/database/records/:id", label: "Chi tiết hồ sơ" },
 });
@@ -205,7 +206,7 @@ export function normalizeStoredChat(raw) {
     if (item.role !== "user" && item.role !== "assistant") return null;
     if (typeof item.id !== "string" || typeof item.text !== "string") return null;
     const message = { ...item, id: item.id.slice(0, 80), text: item.text.slice(0, 20_000) };
-    for (const field of ["drafts", "quickReports", "taskReports", "progressReports", "leaveRequests"]) {
+    for (const field of ["drafts", "quickReports", "taskReports", "progressReports", "leaveRequests", "supportTickets"]) {
       if (message[field] === undefined) continue;
       if (!Array.isArray(message[field])) return null;
       message[field] = message[field].slice(0, 20).map((draft) => draft && typeof draft === "object" && draft.status === "sending" ? { ...draft, status: "draft" } : draft);
