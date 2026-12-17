@@ -260,21 +260,21 @@ test("Trợ lý báo việc phát sinh: phiếu nháp chuẩn hoá theo API quic
   assert.equal(nav.href, "/tasks/quick-report");
 });
 
-test("Trợ lý soạn báo cáo tuần: chuẩn hoá nội dung xuất Word, không ghi hệ thống", async () => {
+test("Trợ lý xuất Báo cáo công việc: phiếu chuẩn hoá theo API /api/tasks/report/docx", async () => {
   const policy = await import("./aiAssistantPolicy.mjs");
-  assert.ok(policy.AI_ASSISTANT_SELF_TOOLS.includes("soan_bao_cao_tuan"));
-  const ok = policy.normalizeWeeklyReportContent({
-    period: { start: "2026-12-11", end: "2026-12-17" }, nextPeriod: { start: "2026-12-18", end: "2026-12-24" },
-    currentRows: [{ title: " Gia hạn tên miền ", result: "Đã đề xuất" }, { title: "" }],
-    nextRows: ["Hoàn thành gia hạn", { title: "Triển khai AI toà soạn" }, ""],
-    difficulties: "Không",
+  assert.ok(policy.AI_ASSISTANT_SELF_TOOLS.includes("xuat_bao_cao_cong_viec"));
+  const id = "AAAAAAAA-1111-4111-8111-111111111111";
+  const ok = policy.normalizeTaskReportDraft({
+    period: { from: "2026-12-14", to: "2026-12-20" }, planPeriod: { from: "2026-12-21", to: "2026-12-27" },
+    tasks: [{ id, title: "Gia hạn tên miền" }, { id }, { id: "khong-hop-le" }],
+    plan: [{ content: " Hoàn thành gia hạn " }, "Triển khai AI toà soạn", { content: "" }],
+    personId: "x",
   });
   assert.equal(ok.ok, true);
-  assert.deepEqual(ok.content.currentRows, [{ title: "Gia hạn tên miền", result: "Đã đề xuất", note: "" }]);
-  assert.deepEqual(ok.content.nextRows.map((row) => row.title), ["Hoàn thành gia hạn", "Triển khai AI toà soạn"]);
-  assert.equal(policy.normalizeWeeklyReportContent({ period: { start: "x", end: "y" }, nextPeriod: { start: "2026-12-18", end: "2026-12-24" }, currentRows: [{ title: "a" }] }).ok, false);
-  assert.equal(policy.normalizeWeeklyReportContent({ period: { start: "2026-12-11", end: "2026-12-17" }, nextPeriod: { start: "2026-12-18", end: "2026-12-24" } }).ok, false);
-  const route = fs.readFileSync(new URL("../app/api/assistant/weekly-report/route.ts", import.meta.url), "utf8");
-  assert.match(route, /userCanUseAiAssistant\(actor\)/);
-  assert.doesNotMatch(route, /personal_weekly_reports/);
+  assert.deepEqual(ok.draft.tasks, [{ id: id.toLowerCase(), title: "Gia hạn tên miền" }]);
+  assert.deepEqual(ok.draft.plan.map((item) => item.content), ["Hoàn thành gia hạn", "Triển khai AI toà soạn"]);
+  assert.equal(ok.draft.personId, null);
+  assert.equal(policy.normalizeTaskReportDraft({ period: { from: "2026-12-20", to: "2026-12-14" }, planPeriod: { from: "2026-12-21", to: "2026-12-27" } }).ok, false);
+  const shell = fs.readFileSync(new URL("../components/AiAssistantShell.tsx", import.meta.url), "utf8");
+  assert.match(shell, /fetch\("\/api\/tasks\/report\/docx"/);
 });

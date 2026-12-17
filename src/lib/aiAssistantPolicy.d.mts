@@ -54,13 +54,12 @@ export type QuickReportDraftRow = { title: string; category: string; startDate: 
 export type QuickReportDraft = { rows: QuickReportDraftRow[] };
 export declare function validateQuickReportDraft(input: unknown, today: string): { ok: true; draft: QuickReportDraft } | { ok: false; error: string };
 
-export type WeeklyReportContent = {
-  period: { start: string; end: string };
-  nextPeriod: { start: string; end: string };
-  currentRows: { title: string; result: string; note: string }[];
-  nextRows: { title: string }[];
-  externalWork: string;
-  leave: string;
-  difficulties: string;
+export type TaskReportDraft = {
+  period: { from: string; to: string };
+  planPeriod: { from: string; to: string };
+  /** Rỗng = mọi việc trong kỳ mà người dùng xem được. */
+  tasks: { id: string; title: string }[];
+  plan: { content: string; assignee: string; dueDate: string }[];
+  personId: string | null;
 };
-export declare function normalizeWeeklyReportContent(input: unknown): { ok: true; content: WeeklyReportContent } | { ok: false; error: string };
+export declare function normalizeTaskReportDraft(input: unknown): { ok: true; draft: TaskReportDraft } | { ok: false; error: string };

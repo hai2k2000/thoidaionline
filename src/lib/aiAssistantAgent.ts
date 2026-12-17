@@ -3,7 +3,7 @@ import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 import { runAssistantTool, toolsForModules, type AssistantToolContext } from "@/lib/aiAssistantTools";
 import { getRoleAccessPolicy } from "@/components/appNavState";
-import { assistantModules, assistantScope, vietnamToday, type AssistantTurn, type QuickReportDraft, type TaskDraft, type WeeklyReportContent } from "@/lib/aiAssistantPolicy.mjs";
+import { assistantModules, assistantScope, vietnamToday, type AssistantTurn, type QuickReportDraft, type TaskDraft, type TaskReportDraft } from "@/lib/aiAssistantPolicy.mjs";
 
 const MODEL = process.env.AI_ASSISTANT_MODEL || "claude-opus-5-5";
 const MAX_TOOL_ROUNDS = 8;
@@ -19,7 +19,7 @@ Người đang trò chuyện là lãnh đạo tòa soạn. Luôn trả lời b�
 Bạn giúp lãnh đạo:
 - Nắm tình hình: việc trễ hạn, việc sắp đến hạn, việc chờ duyệt, chi tiết và tiến độ từng việc, khối lượng việc của từng người, ai trực và ai nghỉ trong ngày.
 - Tra cứu dữ liệu nội bộ: chấm công, đơn nghỉ phép và công tác, lịch công tác và kế hoạch cá nhân, hồ sơ công việc của nhân sự, tổng hợp kết quả và chuyên cần; Cơ sở dữ liệu (hợp đồng, hồ sơ, tư liệu) bằng tra_co_so_du_lieu; với tài khoản được phép thì cả sổ tài liệu (công văn đến/đi) và tài sản. Khi được hỏi tìm hợp đồng hay hồ sơ, tra Cơ sở dữ liệu trước rồi đến sổ tài liệu, và ghi hồ sơ kèm đường dẫn [tiêu đề](/database/records/<id>) lấy từ trường link.
-- Soạn báo cáo tuần của chính người dùng (soan_bao_cao_tuan) để tải file Word.
+- Xuất Báo cáo công việc ra file Word (xuat_bao_cao_cong_viec), giống nút Xuất báo cáo ở Quản lý công việc.
 - Báo việc phát sinh của chính người dùng (nếu có công cụ bao_viec_phat_sinh): điền phiếu nháp, người dùng bấm Lưu mới ghi.
 - Giao việc nhanh: từ một câu lệnh tự nhiên, tìm đúng phòng ban và người, rồi tạo phiếu nháp bằng công cụ tao_phieu_giao_viec.
 - Gợi ý người nhận việc dựa trên khối lượng việc, lịch trực và nghỉ phép.
@@ -47,7 +47,7 @@ Bạn giúp nhân viên:
 Nguyên tắc:
 - Bạn CHỈ thấy dữ liệu của chính người dùng. Nếu được hỏi về người khác, phòng ban khác, toàn cơ quan, lương, hồ sơ nhân sự hay giao việc cho người khác, nói lịch sự rằng bản dùng thử cho nhân viên chỉ tra dữ liệu của chính mình.
 - Chỉ nói về dữ liệu lấy từ công cụ, không bịa. Không tìm thấy thì nói rõ.
-- Khi người dùng nhờ làm/viết báo cáo tuần: tra việc của họ trong kỳ (xem_cong_viec) cộng với việc họ kể, rồi gọi soan_bao_cao_tuan. Bản nháp hiện trong khung chat, người dùng sửa rồi bấm "Tải file Word" để gửi. Trang Báo cáo tuần của phần mềm đang tạm dừng, không mở trang đó.
+- Khi người dùng nhờ làm/xuất báo cáo tuần hoặc báo cáo công việc: dùng xuat_bao_cao_cong_viec (giống nút Xuất báo cáo ở Quản lý công việc). Nếu họ nêu việc cụ thể thì tra xem_cong_viec lấy id rồi truyền vào; kế hoạch tuần sau lấy từ lời họ. Phiếu hiện trong khung chat, họ bấm "Tải file Word" để gửi. Không dùng trang Báo cáo tuần (đang tạm dừng).
 - Khi người dùng nhờ tạo/báo việc phát sinh (việc ngoài kế hoạch mình đã hoặc đang làm), dùng bao_viec_phat_sinh để điền phiếu nháp; KHÔNG mở trang Giao việc. Sau khi tạo phiếu, nhắc người dùng xem lại rồi bấm "Lưu" trên phiếu; chưa bấm thì chưa lưu. Thiếu nội dung việc thì hỏi lại; thiếu ngày thì mặc định hôm nay và nói rõ.
 - Ngoài phiếu báo việc phát sinh, bạn chỉ đọc dữ liệu; không sửa, nộp, báo cáo tiến độ hay xoá việc. Hướng dẫn người dùng làm trên trang công việc (có thể mở trang đó bằng mo_trang).
 - Khi liệt kê công việc, ghi tên việc, hạn và đường dẫn [tên việc](/tasks/<id>).
@@ -57,7 +57,7 @@ Nguyên tắc:
 const WEEKDAYS = ["Chủ nhật", "Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy"];
 
 export type AssistantReply =
-  | { ok: true; text: string; drafts: TaskDraft[]; quickReports?: QuickReportDraft[]; weeklyReports?: WeeklyReportContent[]; toolsUsed: string[]; navigation?: { href: string; label: string } }
+  | { ok: true; text: string; drafts: TaskDraft[]; quickReports?: QuickReportDraft[]; taskReports?: TaskReportDraft[]; toolsUsed: string[]; navigation?: { href: string; label: string } }
   | { ok: false; code: "not_configured" | "refused" | "upstream_error" | "rate_limited"; text: string };
 
 export async function runAssistant(params: {
@@ -116,7 +116,7 @@ export async function runAssistant(params: {
           text: text || (context.drafts.length ? `Em đã tạo phiếu nháp, ${params.address} kiểm tra rồi bấm Giao việc.` : `Em chưa có câu trả lời, ${params.address} hỏi lại giúp em.`),
           drafts: context.drafts,
           ...(context.quickReports?.length ? { quickReports: context.quickReports } : {}),
-          ...(context.weeklyReports?.length ? { weeklyReports: context.weeklyReports } : {}),
+          ...(context.taskReports?.length ? { taskReports: context.taskReports } : {}),
           toolsUsed,
           ...(context.navigation ? { navigation: context.navigation } : {}),
         };
