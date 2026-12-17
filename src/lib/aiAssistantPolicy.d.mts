@@ -53,3 +53,13 @@ export declare const AI_ASSISTANT_SELF_PAGES: readonly string[];
 export type QuickReportDraftRow = { title: string; category: string; startDate: string; completionDate: string | null; status: "in_progress" | "done"; notes: string };
 export type QuickReportDraft = { rows: QuickReportDraftRow[] };
 export declare function validateQuickReportDraft(input: unknown, today: string): { ok: true; draft: QuickReportDraft } | { ok: false; error: string };
+
+export type TaskReportDraft = {
+  period: { from: string; to: string };
+  planPeriod: { from: string; to: string };
+  /** Rỗng = mọi việc trong kỳ mà người dùng xem được. */
+  tasks: { id: string; title: string }[];
+  plan: { content: string; assignee: string; dueDate: string }[];
+  personId: string | null;
+};
+export declare function normalizeTaskReportDraft(input: unknown): { ok: true; draft: TaskReportDraft } | { ok: false; error: string };

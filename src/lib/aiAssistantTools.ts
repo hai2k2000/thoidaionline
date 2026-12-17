@@ -1,4 +1,5 @@
 import "server-only";
+import { nextWeekAfterReportDate } from "@/lib/taskListReport.mjs";
 
 import type Anthropic from "@anthropic-ai/sdk";
 import type { AuthorizationActor } from "@/lib/authorization";
@@ -21,6 +22,8 @@ import {
   AI_ASSISTANT_SELF_TOOLS,
   validateQuickReportDraft,
   type QuickReportDraft,
+  normalizeTaskReportDraft,
+  type TaskReportDraft,
 } from "@/lib/aiAssistantPolicy.mjs";
 
 type Options = Extract<Awaited<ReturnType<typeof taskAssignmentRepository.options>>, { ok: true }>;
@@ -36,6 +39,8 @@ export type AssistantToolContext = {
   drafts: TaskDraft[];
   /** Phiếu nháp báo việc phát sinh; người dùng bấm Lưu mới ghi. */
   quickReports?: QuickReportDraft[];
+  /** Phiếu xuất Báo cáo công việc (file Word) để người dùng xem và bấm tải. */
+  taskReports?: TaskReportDraft[];
   /** Trang cần mở trên màn hình chính sau lượt trả lời (lần gọi mo_trang cuối cùng). */
   navigation?: AssistantNavigation;
   options?: Options;
@@ -204,6 +209,23 @@ const quickReportTools: Anthropic.Beta.BetaTool[] = [
   },
 ];
 
+const taskReportTools: Anthropic.Beta.BetaTool[] = [
+  {
+    name: "xuat_bao_cao_cong_viec",
+    description: "Chuẩn bị file Word \"Báo cáo công việc\" giống nút Xuất báo cáo ở trang Quản lý công việc: các việc trong khoảng ngày (mặc định tuần này, thứ Hai đến Chủ nhật) kèm Kế hoạch tuần sau. Dùng khi người dùng nhờ làm/xuất báo cáo tuần hoặc báo cáo công việc. Nếu người dùng nêu việc cụ thể, tra xem_cong_viec để lấy id rồi truyền vào cong_viec; không nêu thì bỏ trống để lấy mọi việc trong kỳ họ xem được. Phiếu hiện trong khung chat để người dùng sửa kế hoạch và bấm \"Tải file Word\"; không ghi gì vào hệ thống.",
+    input_schema: object({
+      tu: { ...date, description: "Ngày đầu kỳ; bỏ trống là thứ Hai tuần này." },
+      den: { ...date, description: "Ngày cuối kỳ; bỏ trống là Chủ nhật tuần này." },
+      cong_viec: { type: "array", description: "Chỉ xuất các việc này (id lấy từ xem_cong_viec).", items: object({ id: uuid, ten: { type: "string" } }, ["id"]) },
+      ke_hoach_tuan_sau: {
+        type: "array",
+        items: object({ noi_dung: { type: "string" }, nguoi_thuc_hien: { type: "string" }, han: date }, ["noi_dung"]),
+      },
+      nhan_su_id: { ...uuid, description: "Chỉ lãnh đạo: xuất báo cáo việc của một người." },
+    }, []),
+  },
+];
+
 const databaseTools: Anthropic.Beta.BetaTool[] = [
   {
     name: "tra_co_so_du_lieu",
@@ -246,10 +268,11 @@ const assetTools: Anthropic.Beta.BetaTool[] = [
 export function toolsForModules(modules: readonly string[], scope: "leader" | "self" = "leader", canQuickReport = false) {
   const quick = canQuickReport ? quickReportTools : [];
   if (scope === "self") {
-    return [...assistantTools, ...quick, ...navigationTools, ...databaseTools].filter((tool) => AI_ASSISTANT_SELF_TOOLS.includes(tool.name));
+    return [...assistantTools, ...quick, ...taskReportTools, ...navigationTools, ...databaseTools].filter((tool) => AI_ASSISTANT_SELF_TOOLS.includes(tool.name));
   }
   return [
     ...quick,
+    ...taskReportTools,
     ...assistantTools,
     ...navigationTools,
     ...databaseTools,
@@ -850,6 +873,26 @@ export async function runAssistantTool(name: string, rawInput: unknown, context:
         return context.modules.includes("documents") ? await documents(input, context) : failure("Vai trò này không được tra sổ tài liệu.");
       case "tra_tai_san":
         return context.modules.includes("assets") ? await assets(input, context) : failure("Vai trò này không được tra tài sản.");
+      case "xuat_bao_cao_cong_viec": {
+        const monday = (day: string) => { const value = new Date(`${day}T00:00:00Z`); value.setUTCDate(value.getUTCDate() - (value.getUTCDay() + 6) % 7); return value.toISOString().slice(0, 10); };
+        const plusDays = (day: string, days: number) => new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+        const from = str(input.tu) ?? monday(context.today);
+        const to = str(input.den) ?? plusDays(monday(str(input.tu) ?? context.today), 6);
+        if (!isDateString(from) || !isDateString(to) || from > to) return failure("Khoảng ngày không hợp lệ (YYYY-MM-DD, từ ≤ đến).");
+        const planPeriod = nextWeekAfterReportDate(to) as { from: string; to: string } | null;
+        const tasks = Array.isArray(input.cong_viec) ? input.cong_viec as Record<string, unknown>[] : [];
+        const plan = Array.isArray(input.ke_hoach_tuan_sau) ? input.ke_hoach_tuan_sau as Record<string, unknown>[] : [];
+        const result = normalizeTaskReportDraft({
+          period: { from, to },
+          planPeriod,
+          tasks: tasks.map((task) => ({ id: task?.id, title: task?.ten })),
+          plan: plan.map((item) => ({ content: item?.noi_dung, assignee: item?.nguoi_thuc_hien, dueDate: item?.han })),
+          personId: context.scope === "self" ? null : str(input.nhan_su_id),
+        });
+        if (!result.ok) return failure(result.error);
+        context.taskReports = [result.draft];
+        return json({ ket_qua: "Đã hiện phiếu xuất Báo cáo công việc trong khung chat. Người dùng xem, sửa kế hoạch rồi bấm \"Tải file Word\". Không có gì được ghi vào hệ thống.", phieu: result.draft });
+      }
       case "bao_viec_phat_sinh": {
         if (!context.actor.rbacPermissions.includes("task.quick_report.create")) return failure("Tài khoản này chưa được quyền báo việc phát sinh.");
         context.quickReports ??= [];

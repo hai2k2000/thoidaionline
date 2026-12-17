@@ -37,7 +37,7 @@ export function assistantScope(roleCode) {
 }
 
 /** Công cụ được dùng ở chế độ cá nhân (nhân viên dùng thử). */
-export const AI_ASSISTANT_SELF_TOOLS = Object.freeze(["bao_viec_phat_sinh", "xem_cong_viec", "chi_tiet_cong_viec", "tra_cham_cong", "tra_nghi_phep", "tra_co_so_du_lieu", "mo_trang"]);
+export const AI_ASSISTANT_SELF_TOOLS = Object.freeze(["xuat_bao_cao_cong_viec", "bao_viec_phat_sinh", "xem_cong_viec", "chi_tiet_cong_viec", "tra_cham_cong", "tra_nghi_phep", "tra_co_so_du_lieu", "mo_trang"]);
 /** Trang nhân viên được nhờ mở (không có trang chỉ dành cho lãnh đạo). */
 export const AI_ASSISTANT_SELF_PAGES = Object.freeze(["bao_viec_phat_sinh", "tong_quan", "danh_sach_cong_viec", "bao_cao_cong_viec", "cham_cong", "lich_lam_viec", "lich_truc", "lam_viec_online", "thong_bao", "co_so_du_lieu", "chi_tiet_cong_viec", "chi_tiet_ho_so"]);
 
@@ -297,4 +297,29 @@ export function validateQuickReportDraft(input, today) {
     }
   }
   return { ok: true, draft: { rows } };
+}
+
+const clip = (value, max) => (typeof value === "string" ? value.normalize("NFC").trim().slice(0, max) : "");
+const isoDay = (value) => typeof value === "string" && DATE_PATTERN.test(value);
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Phiếu xuất "Báo cáo công việc" (nút Xuất báo cáo ở Quản lý công việc) do trợ lý chuẩn bị.
+ * Chỉ để tải file Word qua /api/tasks/report/docx; máy chủ vẫn lọc theo quyền xem của người dùng.
+ */
+export function normalizeTaskReportDraft(input) {
+  const source = input && typeof input === "object" ? input : {};
+  const range = (value) => (value && isoDay(value.from) && isoDay(value.to) && value.from <= value.to ? { from: value.from, to: value.to } : null);
+  const period = range(source.period);
+  const planPeriod = range(source.planPeriod);
+  if (!period || !planPeriod) return { ok: false, error: "Khoảng ngày báo cáo không hợp lệ." };
+  const seen = new Set();
+  const tasks = (Array.isArray(source.tasks) ? source.tasks : []).slice(0, 200)
+    .map((task) => ({ id: typeof task?.id === "string" ? task.id.toLowerCase() : "", title: clip(task?.title, 500) }))
+    .filter((task) => UUID.test(task.id) && !seen.has(task.id) && seen.add(task.id));
+  const plan = (Array.isArray(source.plan) ? source.plan : []).slice(0, 100)
+    .map((item) => ({ content: clip(typeof item === "string" ? item : item?.content, 1000), assignee: clip(item?.assignee, 200), dueDate: isoDay(item?.dueDate) ? item.dueDate : "" }))
+    .filter((item) => item.content);
+  const personId = typeof source.personId === "string" && UUID.test(source.personId) ? source.personId : null;
+  return { ok: true, draft: { period, planPeriod, tasks, plan, personId } };
 }
