@@ -25,6 +25,7 @@ if [[ -z "$env_file" ]]; then
   workdir="${workdir:-/opt/thoidai-work}"
   env_file="$workdir/.env.production"
 fi
+env_file="$(readlink -f "$env_file")"
 echo "File cấu hình: $env_file"
 
 # 2) Nhập key (ẩn).

@@ -2,6 +2,7 @@ import "server-only";
 
 import type Anthropic from "@anthropic-ai/sdk";
 import type { AuthorizationActor } from "@/lib/authorization";
+import { createAssetRepository } from "@/lib/assetRepository";
 import { dutyTaskRepository } from "@/lib/dutyTaskRepository";
 import { serverSupabase } from "@/lib/serverSupabase";
 import { taskAssignmentRepository } from "@/lib/taskAssignmentRepository";
@@ -14,9 +15,10 @@ import {
 } from "@/lib/aiAssistantPolicy.mjs";
 
 type Options = Extract<Awaited<ReturnType<typeof taskAssignmentRepository.options>>, { ok: true }>;
+type AssistantActor = AuthorizationActor & { rbacPermissions: readonly string[] };
 
 export type AssistantToolContext = {
-  actor: AuthorizationActor;
+  actor: AssistantActor;
   /** Modules this role may read, from getRoleAccessPolicy (work, hr, documents, assets...). */
   modules: readonly string[];
   today: string;
@@ -182,6 +184,7 @@ const fold = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/
 const str = (value: unknown) => (typeof value === "string" && value.trim() ? value.trim() : undefined);
 const json = (value: unknown): ToolResult => ({ content: JSON.stringify(value) });
 const failure = (message: string): ToolResult => ({ content: message, isError: true });
+const assetRepository = createAssetRepository(serverSupabase);
 
 async function loadOptions(context: AssistantToolContext) {
   if (context.options) return context.options;
@@ -580,27 +583,32 @@ async function documents(input: Record<string, unknown>, context: AssistantToolC
   });
 }
 
-async function assets(input: Record<string, unknown>): Promise<ToolResult> {
-  let query = serverSupabase.from("assets")
-    .select("id,asset_code,asset_name,category,status,note,departments(name),asset_assignments(status,assigned_at,expected_return_at,assignee:staff_users!asset_assignments_assignee_id_fkey(full_name))")
-    .order("asset_name").limit(60);
+async function assets(input: Record<string, unknown>, context: AssistantToolContext): Promise<ToolResult> {
+  const result = await assetRepository.listAssetsForActor({
+    id: context.actor.id,
+    department_id: context.actor.departmentId,
+    departmentId: context.actor.departmentId,
+    isDepartmentManager: context.actor.isDepartmentManager ?? false,
+    rbacPermissions: context.actor.rbacPermissions,
+  });
+  if (!result.ok) return failure("Không tải được danh sách tài sản.");
   const keyword = str(input.tu_khoa);
-  if (keyword) query = query.or(`asset_code.ilike.${likeTerm(keyword)},asset_name.ilike.${likeTerm(keyword)},category.ilike.${likeTerm(keyword)}`);
-  if (str(input.trang_thai)) query = query.eq("status", str(input.trang_thai)!);
-  const { data, error } = await query;
-  if (error) return failure("Không tải được danh sách tài sản.");
   const statuses: Record<string, string> = { available: "Sẵn sàng", in_use: "Đang sử dụng", maintenance: "Bảo trì", broken: "Hỏng", liquidated: "Đã thanh lý" };
-  type Row = { asset_code: string; asset_name: string; category: string; status: string; note: string | null; departments: { name: string } | null; asset_assignments: { status: string; assigned_at: string; expected_return_at: string | null; assignee: { full_name: string } | null }[] | null };
+  const rows = result.data.assets
+    .filter((row) => !keyword || [row.asset_code, row.asset_name, row.category].some((value) => fold(value ?? "").includes(fold(keyword))))
+    .filter((row) => !str(input.trang_thai) || row.status === str(input.trang_thai))
+    .sort((a, b) => a.asset_name.localeCompare(b.asset_name, "vi"))
+    .slice(0, 60);
   return json({
-    tai_san: ((data ?? []) as unknown as Row[]).map((row) => {
-      const active = (row.asset_assignments ?? []).find((item) => item.status === "active");
+    tai_san: rows.map((row) => {
+      const active = row.currentAssignment;
       return {
         ma: row.asset_code,
         ten: row.asset_name,
         loai: row.category,
-        trang_thai: statuses[row.status] ?? row.status,
-        phong_ban: row.departments?.name ?? null,
-        dang_giu: active ? { ho_ten: active.assignee?.full_name ?? null, tu: active.assigned_at.slice(0, 10), hen_tra: active.expected_return_at?.slice(0, 10) ?? null } : null,
+        trang_thai: statuses[row.status ?? ""] ?? row.status,
+        phong_ban: row.assigned_department_name ?? null,
+        dang_giu: active ? { ho_ten: row.assignee_name ?? null, tu: active.assigned_at?.slice(0, 10) ?? null, hen_tra: active.expected_return_at?.slice(0, 10) ?? null } : null,
         ghi_chu: row.note,
       };
     }),
@@ -648,7 +656,7 @@ export async function runAssistantTool(name: string, rawInput: unknown, context:
       case "tra_tai_lieu":
         return context.modules.includes("documents") ? await documents(input, context) : failure("Vai trò này không được tra sổ tài liệu.");
       case "tra_tai_san":
-        return context.modules.includes("assets") ? await assets(input) : failure("Vai trò này không được tra tài sản.");
+        return context.modules.includes("assets") ? await assets(input, context) : failure("Vai trò này không được tra tài sản.");
       case "tao_phieu_giao_viec": {
         if (context.drafts.length >= 5) return failure("Đã có 5 phiếu nháp trong lượt này; hãy để người dùng xử lý trước.");
         const options = await loadOptions(context);

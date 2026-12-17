@@ -94,6 +94,7 @@ test("assistant wiring: role gate, confirmation step and navigation", () => {
   const shell = read("../components/AiAssistantShell.tsx");
   const tools = read("./aiAssistantTools.ts");
   const nav = read("../components/phase2Navigation.ts");
+  const appNavState = read("../components/appNavState.ts");
   assert.match(route, /requireMutationActor/);
   assert.match(route, /canUseAiAssistant\(actor\.role_code\)/);
   assert.match(route, /normalizeHistory/);
@@ -101,6 +102,9 @@ test("assistant wiring: role gate, confirmation step and navigation", () => {
   assert.match(shell, /fetch\("\/api\/tasks\/assign"/);
   assert.doesNotMatch(tools, /\.insert\(|\.update\(|\.delete\(|\.rpc\(/, "assistant tools must stay read-only");
   assert.match(nav, /id: "assistant", href: "\/assistant"/);
+  assert.match(appNavState, /ids: \["assign", "assistant",/);
+  assert.match(route, /question_length/);
+  assert.doesNotMatch(route, /question:\s*question\.slice/);
 });
 
 test("lookup tools cover HR data, hide sensitive fields and respect role modules", () => {
@@ -114,5 +118,8 @@ test("lookup tools cover HR data, hide sensitive fields and respect role modules
   assert.match(tools, /neq\("confidentiality", "secret"\)/);
   assert.match(tools, /modules\.includes\("documents"\) \? documentTools/);
   assert.match(tools, /modules\.includes\("assets"\) \? assetTools/);
+  assert.match(tools, /createAssetRepository/);
+  assert.match(tools, /listAssetsForActor/);
+  assert.doesNotMatch(tools, /serverSupabase\.from\("assets"\)/);
   assert.match(agent, /getRoleAccessPolicy\(params\.actor\.roleCode\)\.modules/);
 });

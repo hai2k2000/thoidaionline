@@ -1,7 +1,6 @@
 import "server-only";
 
 import Anthropic from "@anthropic-ai/sdk";
-import type { AuthorizationActor } from "@/lib/authorization";
 import { runAssistantTool, toolsForModules, type AssistantToolContext } from "@/lib/aiAssistantTools";
 import { getRoleAccessPolicy } from "@/components/appNavState";
 import { vietnamToday, type AssistantTurn, type TaskDraft } from "@/lib/aiAssistantPolicy.mjs";
@@ -41,7 +40,7 @@ export type AssistantReply =
   | { ok: false; code: "not_configured" | "refused" | "upstream_error" | "rate_limited"; text: string };
 
 export async function runAssistant(params: {
-  actor: AuthorizationActor;
+  actor: AssistantToolContext["actor"];
   actorName: string;
   history: AssistantTurn[];
 }): Promise<AssistantReply> {

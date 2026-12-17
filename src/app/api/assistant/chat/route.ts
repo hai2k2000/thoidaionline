@@ -36,6 +36,7 @@ export async function POST(request: Request) {
       roleCode: actor.role_code,
       roleLevel: actor.role_level,
       permissions: actor.permissions,
+      rbacPermissions: actor.rbacPermissions,
     },
     actorName: actor.full_name,
     history,
@@ -48,7 +49,7 @@ export async function POST(request: Request) {
     entity_type: "chat",
     action: reply.ok ? "answer" : `error:${reply.code}`,
     new_data: {
-      question: question.slice(0, 500),
+      question_length: question.length,
       tools: reply.ok ? reply.toolsUsed : [],
       drafts: reply.ok ? reply.drafts.length : 0,
     },

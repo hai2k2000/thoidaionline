@@ -5,7 +5,7 @@ export type AppNavGroupItem = { id: string; href: string; label?: string; badge?
 export type AppNavGroup = { key: AppNavGroupKey; label: string; items: AppNavGroupItem[]; iconId: string };
 
 const APP_NAV_GROUPS: Array<{ key: AppNavGroupKey; label: string; iconId: string; ids: string[] }> = [
-  { key: "work", label: "Công việc", iconId: "tasks", ids: ["assign", "tasks", "projects", "department-plan", "evaluation-summary", "work-report", "weekly-report", "evaluations"] },
+  { key: "work", label: "Công việc", iconId: "tasks", ids: ["assign", "assistant", "tasks", "projects", "department-plan", "evaluation-summary", "work-report", "weekly-report", "evaluations"] },
   { key: "hr", label: "Nhân sự", iconId: "attendance", ids: ["attendance", "attendance-admin", "work-schedule", "work-schedule-leader", "work-schedule-staff", "duty-schedule", "online-work"] },
   { key: "assets", label: "Tài sản", iconId: "assets", ids: ["my-assets", "assets", "asset-status-requests"] },
   { key: "docs", label: "Tài liệu", iconId: "library", ids: ["library", "database"] },
