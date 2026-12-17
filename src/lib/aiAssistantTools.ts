@@ -17,6 +17,8 @@ import {
   AI_ASSISTANT_PAGES,
   type AssistantNavigation,
   type TaskDraft,
+  AI_ASSISTANT_SELF_PAGES,
+  AI_ASSISTANT_SELF_TOOLS,
 } from "@/lib/aiAssistantPolicy.mjs";
 
 type Options = Extract<Awaited<ReturnType<typeof taskAssignmentRepository.options>>, { ok: true }>;
@@ -27,6 +29,8 @@ export type AssistantToolContext = {
   /** Modules this role may read, from getRoleAccessPolicy (work, hr, documents, assets...). */
   modules: readonly string[];
   today: string;
+  /** leader: lãnh đạo tra toàn cơ quan; self: nhân viên dùng thử, chỉ dữ liệu của chính mình. */
+  scope?: "leader" | "self";
   drafts: TaskDraft[];
   /** Trang cần mở trên màn hình chính sau lượt trả lời (lần gọi mo_trang cuối cùng). */
   navigation?: AssistantNavigation;
@@ -167,6 +171,7 @@ const navigationTools: Anthropic.Beta.BetaTool[] = [
       trang_thai: { type: "string", description: "Công việc: chua_xong, hoan_thanh, bi_tra_lai. Cơ sở dữ liệu: draft, pending_review, approved, archived." },
       han: { type: "string", enum: ["tre_han", "sap_den_han", "dung_han", "khong_han"] },
       cho_duyet: { type: "boolean", description: "true để mở hàng việc chờ duyệt hoàn thành." },
+      cham_diem: { type: "boolean", description: "Chỉ với chi_tiet_cong_viec: true để mở việc đang chờ duyệt và để AI tự điền sẵn phiếu chấm điểm cho người dùng xem lại rồi tự bấm lưu." },
       tu: date,
       den: date,
       mo_ta: { type: "string", description: "Tên ngắn của màn hình sẽ mở, ví dụ: Việc trễ hạn của Phòng Tổng hợp." },
@@ -213,7 +218,10 @@ const assetTools: Anthropic.Beta.BetaTool[] = [
 ];
 
 /** Tools for a role: work/HR tools always; documents and assets only where the role's module policy allows. */
-export function toolsForModules(modules: readonly string[]) {
+export function toolsForModules(modules: readonly string[], scope: "leader" | "self" = "leader") {
+  if (scope === "self") {
+    return [...assistantTools, ...navigationTools, ...databaseTools].filter((tool) => AI_ASSISTANT_SELF_TOOLS.includes(tool.name));
+  }
   return [
     ...assistantTools,
     ...navigationTools,
@@ -245,7 +253,48 @@ type TaskRow = {
   assignee: { full_name: string } | null; departments: { name: string } | null;
 };
 
-async function listTasks(input: Record<string, unknown>, context: AssistantToolContext): Promise<ToolResult> {
+/** Việc tài khoản này đang tham gia (thực hiện, phối hợp, theo dõi). */
+async function myParticipantTaskIds(userId: string): Promise<string[] | null> {
+  const { data, error } = await serverSupabase.from("task_assignees").select("task_id").eq("user_id", userId).limit(1000);
+  if (error) return null;
+  return [...new Set(((data ?? []) as { task_id: string }[]).map((row) => row.task_id))];
+}
+
+async function canSeeOwnTask(taskId: string, userId: string) {
+  const [task, participant] = await Promise.all([
+    serverSupabase.from("tasks").select("id").eq("id", taskId).or(`assignee_id.eq.${userId},owner_id.eq.${userId},reviewer_id.eq.${userId},created_by.eq.${userId}`).maybeSingle(),
+    serverSupabase.from("task_assignees").select("task_id").eq("task_id", taskId).eq("user_id", userId).limit(1),
+  ]);
+  return Boolean(task.data) || Boolean(participant.data?.length);
+}
+
+/** Chấm công của chính tài khoản (chế độ nhân viên). */
+async function ownAttendance(input: Record<string, unknown>, context: AssistantToolContext): Promise<ToolResult> {
+  const range = dateRange(input);
+  if (typeof range === "string") return failure(range);
+  const { data, error } = await serverSupabase.from("attendance_logs")
+    .select("work_date,check_in,check_out,status,note")
+    .eq("user_id", context.actor.id)
+    .gte("work_date", range.from).lte("work_date", range.to)
+    .order("work_date").limit(400);
+  if (error) return failure("Không tải được dữ liệu chấm công.");
+  const rows = (data ?? []) as { work_date: string; check_in: string | null; check_out: string | null; status: string | null; note: string | null }[];
+  const count = (status: string) => rows.filter((row) => (row.status ?? "").toLowerCase() === status).length;
+  return json({
+    tu: range.from,
+    den: range.to,
+    ghi_chu: "Chỉ chấm công của chính người dùng.",
+    so_ngay_co_du_lieu: rows.length,
+    di_lam: count("present"),
+    di_muon: count("late"),
+    vang: count("absent"),
+    nghi: count("leave"),
+    chi_tiet: rows.map((row) => ({ ngay: row.work_date, vao: row.check_in?.slice(0, 5) ?? null, ra: row.check_out?.slice(0, 5) ?? null, trang_thai: ATTENDANCE_LABELS[(row.status ?? "").toLowerCase()] ?? row.status, ghi_chu: row.note })),
+  });
+}
+
+async function listTasks(rawTaskInput: Record<string, unknown>, context: AssistantToolContext): Promise<ToolResult> {
+  let input = rawTaskInput;
   const status = str(input.trang_thai) ?? "chua_xong";
   const limit = Math.min(100, Math.max(1, Number.isInteger(input.gioi_han) ? Number(input.gioi_han) : 40));
   let query = serverSupabase.from("tasks")
@@ -258,6 +307,13 @@ async function listTasks(input: Record<string, unknown>, context: AssistantToolC
   else if (status === "hoan_thanh") query = query.eq("status", "done");
   else query = query.neq("status", "cancelled");
   if (input.gom_viec_truc !== true) query = query.or("task_category.is.null,task_category.neq.duty");
+  if (context.scope === "self") {
+    const ids = await myParticipantTaskIds(context.actor.id);
+    if (!ids) return failure("Không tải được danh sách công việc.");
+    const me = context.actor.id;
+    query = query.or([`assignee_id.eq.${me}`, `owner_id.eq.${me}`, `reviewer_id.eq.${me}`, ...(ids.length ? [`id.in.(${ids.join(",")})`] : [])].join(","));
+    input = { ...input, phong_ban_id: undefined, nguoi_thuc_hien_id: undefined };
+  }
   const departmentId = str(input.phong_ban_id);
   const assigneeId = str(input.nguoi_thuc_hien_id);
   const from = str(input.han_tu);
@@ -710,6 +766,16 @@ async function assets(input: Record<string, unknown>, context: AssistantToolCont
 export async function runAssistantTool(name: string, rawInput: unknown, context: AssistantToolContext): Promise<ToolResult> {
   const input = (rawInput && typeof rawInput === "object" ? rawInput : {}) as Record<string, unknown>;
   try {
+    if (context.scope === "self") {
+      if (!AI_ASSISTANT_SELF_TOOLS.includes(name)) return failure("Tài khoản này chỉ tra được dữ liệu của chính mình.");
+      if (name === "tra_cham_cong") return await ownAttendance(input, context);
+      if (name === "tra_nghi_phep") return await leaveRequests({ ...input, nhan_su_id: context.actor.id });
+      if (name === "chi_tiet_cong_viec") {
+        const id = str(input.cong_viec_id);
+        if (!id || !(await canSeeOwnTask(id, context.actor.id))) return failure("Không tìm thấy công việc này trong việc của bạn.");
+      }
+      if (name === "mo_trang" && !AI_ASSISTANT_SELF_PAGES.includes(String(input.trang ?? ""))) return failure("Trang này không mở được cho tài khoản của bạn.");
+    }
     switch (name) {
       case "danh_sach_phong_ban": {
         const options = await loadOptions(context);
@@ -778,15 +844,30 @@ export type AssistantBriefing = {
   overdue: number;
   dueToday: number;
   pendingReview: number;
+  /** Chỉ chế độ nhân viên: số việc chưa xong của chính mình. */
+  open?: number;
   away: string[];
   duty: { position: string | null; name: string | null }[];
 };
 
 /** Bản tin đầu phiên cho ô Trợ lý AI: chỉ số đếm và tên, không gọi mô hình. */
-export async function loadAssistantBriefing(today: string): Promise<AssistantBriefing | null> {
+export async function loadAssistantBriefing(today: string, selfUserId: string | null = null): Promise<AssistantBriefing | null> {
   const open = [...OPEN_TASK_STATUSES];
   const notDuty = "task_category.is.null,task_category.neq.duty";
-  const count = (build: (query: ReturnType<typeof baseCount>) => ReturnType<typeof baseCount>) => build(baseCount()).or(notDuty);
+  const count = (build: (query: ReturnType<typeof baseCount>) => ReturnType<typeof baseCount>) => {
+    const query = build(baseCount()).or(notDuty);
+    return selfUserId ? query.eq("assignee_id", selfUserId) : query;
+  };
+  if (selfUserId) {
+    const [overdue, dueToday, pending, active] = await Promise.all([
+      count((query) => query.in("status", open).lt("due_date", today)),
+      count((query) => query.in("status", open).eq("due_date", today)),
+      count((query) => query.eq("status", "pending_review")),
+      count((query) => query.in("status", open)),
+    ]);
+    if (overdue.error || dueToday.error || pending.error || active.error) return null;
+    return { today, overdue: overdue.count ?? 0, dueToday: dueToday.count ?? 0, pendingReview: pending.count ?? 0, open: active.count ?? 0, away: [], duty: [] };
+  }
   const [overdue, dueToday, pending, leave, duty] = await Promise.all([
     count((query) => query.in("status", open).lt("due_date", today)),
     count((query) => query.in("status", open).eq("due_date", today)),
@@ -811,4 +892,11 @@ export async function loadAssistantBriefing(today: string): Promise<AssistantBri
 
 function baseCount() {
   return serverSupabase.from("tasks").select("id", { count: "exact", head: true });
+}
+
+
+/** Bối cảnh một công việc cho AI chấm điểm (cùng dữ liệu công cụ chi_tiet_cong_viec). */
+export async function loadTaskContextForAi(taskId: string) {
+  const result = await taskDetail({ cong_viec_id: taskId });
+  return result.isError ? null : result.content;
 }

@@ -25,6 +25,8 @@ type AuthUser = {
   must_change_password: boolean;
   rbacPermissions?: string[];
   rbacPermissionScopes?: Record<string, string[]>;
+  /** Nhân viên được bật Trợ lý AI dùng thử. */
+  ai_assistant_pilot?: boolean;
 };
 
 type ModuleKey = "hr" | "assets" | "documents" | "performance";

@@ -375,7 +375,7 @@ export default function AppNav({ currentPath, userLabel }: AppNavProps) {
       <div className="desktop-notifications fixed right-4 top-4 z-[60] hidden items-center gap-2 lg:flex">
         <InstallAppLink />{!isCollaboratorRole(user?.role_code) && <NotificationBell />}
       </div>
-      {!isCollaboratorRole(user?.role_code) && !AI_ASSISTANT_DOCK_ROLES.includes(user?.role_code ?? "") && <HelpBot />}
+      {!isCollaboratorRole(user?.role_code) && !AI_ASSISTANT_DOCK_ROLES.includes(user?.role_code ?? "") && !user?.ai_assistant_pilot && <HelpBot />}
       <div className="mobile-app-bar mb-3 lg:hidden">
         <div className="min-w-0">
           <p className="text-xs font-extrabold uppercase tracking-[0.16em] text-orange-700">Thời Đại Work</p>
