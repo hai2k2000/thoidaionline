@@ -102,3 +102,17 @@ test("assistant wiring: role gate, confirmation step and navigation", () => {
   assert.doesNotMatch(tools, /\.insert\(|\.update\(|\.delete\(|\.rpc\(/, "assistant tools must stay read-only");
   assert.match(nav, /id: "assistant", href: "\/assistant"/);
 });
+
+test("lookup tools cover HR data, hide sensitive fields and respect role modules", () => {
+  const tools = read("./aiAssistantTools.ts");
+  const agent = read("./aiAssistantAgent.ts");
+  for (const name of ["tra_cham_cong", "tra_nghi_phep", "lich_cong_tac", "ho_so_nhan_su", "chi_tiet_cong_viec", "tong_hop_danh_gia", "tra_tai_lieu", "tra_tai_san"]) {
+    assert.match(tools, new RegExp(`name: "${name}"`), name);
+    assert.match(tools, new RegExp(`case "${name}"`), name);
+  }
+  assert.doesNotMatch(tools, /id_number|emergency_contact|address|date_of_birth/, "no sensitive profile columns");
+  assert.match(tools, /neq\("confidentiality", "secret"\)/);
+  assert.match(tools, /modules\.includes\("documents"\) \? documentTools/);
+  assert.match(tools, /modules\.includes\("assets"\) \? assetTools/);
+  assert.match(agent, /getRoleAccessPolicy\(params\.actor\.roleCode\)\.modules/);
+});

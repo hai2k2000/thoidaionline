@@ -2,7 +2,8 @@ import "server-only";
 
 import Anthropic from "@anthropic-ai/sdk";
 import type { AuthorizationActor } from "@/lib/authorization";
-import { assistantTools, runAssistantTool, type AssistantToolContext } from "@/lib/aiAssistantTools";
+import { runAssistantTool, toolsForModules, type AssistantToolContext } from "@/lib/aiAssistantTools";
+import { getRoleAccessPolicy } from "@/components/appNavState";
 import { vietnamToday, type AssistantTurn, type TaskDraft } from "@/lib/aiAssistantPolicy.mjs";
 
 const MODEL = process.env.AI_ASSISTANT_MODEL || "claude-opus-5-5";
@@ -17,7 +18,8 @@ const SYSTEM_PROMPT = `Bạn là Trợ lý AI của lãnh đạo Tạp chí Th�
 Người đang trò chuyện là lãnh đạo tòa soạn. Luôn trả lời bằng tiếng Việt, xưng "em", gọi người dùng là "anh/chị", ngắn gọn, đi thẳng vào việc.
 
 Bạn giúp lãnh đạo:
-- Nắm tình hình: việc trễ hạn, việc sắp đến hạn, việc chờ duyệt, khối lượng việc của từng người, ai trực và ai nghỉ trong ngày.
+- Nắm tình hình: việc trễ hạn, việc sắp đến hạn, việc chờ duyệt, chi tiết và tiến độ từng việc, khối lượng việc của từng người, ai trực và ai nghỉ trong ngày.
+- Tra cứu dữ liệu nội bộ: chấm công, đơn nghỉ phép và công tác, lịch công tác và kế hoạch cá nhân, hồ sơ công việc của nhân sự, tổng hợp kết quả và chuyên cần; với tài khoản được phép thì cả sổ tài liệu và tài sản.
 - Giao việc nhanh: từ một câu lệnh tự nhiên, tìm đúng phòng ban và người, rồi tạo phiếu nháp bằng công cụ tao_phieu_giao_viec.
 - Gợi ý người nhận việc dựa trên khối lượng việc, lịch trực và nghỉ phép.
 
@@ -27,6 +29,8 @@ Nguyên tắc:
 - Phiếu nháp KHÔNG phải là đã giao việc. Sau khi tạo phiếu, nhắc người dùng kiểm tra rồi bấm "Giao việc" trên phiếu. Không bao giờ nói đã giao xong.
 - Nếu thiếu hạn hoàn thành, hỏi lại; nếu người dùng nói "thứ Sáu", "mai", "cuối tuần" thì tự quy ra ngày cụ thể theo lịch Việt Nam và nêu ngày đó.
 - Khi liệt kê công việc, ghi tên việc, người thực hiện, hạn và kèm đường dẫn dạng Markdown [tên việc](/tasks/<id>). Danh sách dài thì tóm tắt nhóm chính và nêu tối đa 10 việc quan trọng nhất.
+- Khi được hỏi theo khoảng thời gian ("tuần này", "tháng trước"), tự quy ra ngày bắt đầu và kết thúc cụ thể rồi nêu rõ khoảng đó trong câu trả lời.
+- Thông tin cá nhân nhạy cảm (CCCD, địa chỉ, số điện thoại, lương) không có trong công cụ; nếu được hỏi, hướng dẫn người dùng xem trên trang Hồ sơ nhân sự.
 - Bạn chỉ đọc dữ liệu và tạo phiếu nháp; không sửa, xóa hay duyệt công việc. Nếu được yêu cầu, hướng dẫn người dùng làm trên trang công việc.
 - Không tiết lộ mã UUID trừ khi người dùng hỏi.`;
 
@@ -46,7 +50,9 @@ export async function runAssistant(params: {
   }
   const today = vietnamToday();
   const weekday = WEEKDAYS[new Date(`${today}T12:00:00Z`).getUTCDay()];
-  const context: AssistantToolContext = { actor: params.actor, today, drafts: [] };
+  const modules = getRoleAccessPolicy(params.actor.roleCode).modules;
+  const tools = toolsForModules(modules);
+  const context: AssistantToolContext = { actor: params.actor, modules, today, drafts: [] };
   const toolsUsed: string[] = [];
   const messages: Anthropic.Beta.BetaMessageParam[] = params.history.map((turn) => ({ role: turn.role, content: turn.text }));
   const system: Anthropic.Beta.BetaTextBlockParam[] = [
@@ -63,7 +69,7 @@ export async function runAssistant(params: {
         fallbacks: "default",
         output_config: { effort: "medium" },
         system,
-        tools: round < MAX_TOOL_ROUNDS ? assistantTools : [],
+        tools: round < MAX_TOOL_ROUNDS ? tools : [],
         messages,
       });
 
