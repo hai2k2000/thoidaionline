@@ -19,6 +19,8 @@ import {
   type TaskDraft,
   AI_ASSISTANT_SELF_PAGES,
   AI_ASSISTANT_SELF_TOOLS,
+  validateQuickReportDraft,
+  type QuickReportDraft,
 } from "@/lib/aiAssistantPolicy.mjs";
 
 type Options = Extract<Awaited<ReturnType<typeof taskAssignmentRepository.options>>, { ok: true }>;
@@ -32,6 +34,8 @@ export type AssistantToolContext = {
   /** leader: lãnh đạo tra toàn cơ quan; self: nhân viên dùng thử, chỉ dữ liệu của chính mình. */
   scope?: "leader" | "self";
   drafts: TaskDraft[];
+  /** Phiếu nháp báo việc phát sinh; người dùng bấm Lưu mới ghi. */
+  quickReports?: QuickReportDraft[];
   /** Trang cần mở trên màn hình chính sau lượt trả lời (lần gọi mo_trang cuối cùng). */
   navigation?: AssistantNavigation;
   options?: Options;
@@ -179,6 +183,27 @@ const navigationTools: Anthropic.Beta.BetaTool[] = [
   },
 ];
 
+const quickReportTools: Anthropic.Beta.BetaTool[] = [
+  {
+    name: "bao_viec_phat_sinh",
+    description: "Tạo phiếu NHÁP \"Báo việc phát sinh\" cho chính người dùng: các việc ngoài kế hoạch/không được giao mà họ đã làm hoặc đang làm (hỗ trợ sự kiện, sửa máy, soạn công văn...). Dùng khi người dùng nói tạo/báo/ghi việc phát sinh. Phiếu hiện trong khung chat để người dùng sửa và bấm Lưu; CHƯA ghi vào hệ thống. Quy \"thứ Ba\", \"hôm qua\" ra ngày cụ thể; ngày không được sau hôm nay. Thiếu nội dung việc thì hỏi lại trước khi tạo.",
+    input_schema: object({
+      viec: {
+        type: "array",
+        description: "1-10 việc.",
+        items: object({
+          noi_dung: { type: "string", description: "Tên/nội dung việc, ngắn gọn." },
+          nhom: { type: "string", enum: ["computer", "network", "printer_device", "facilities", "official_document", "administration", "other"], description: "computer=CNTT/máy tính, network=mạng, printer_device=máy in/thiết bị, facilities=điện/cơ sở vật chất, official_document=công văn, administration=hành chính, other=khác." },
+          ngay_bat_dau: date,
+          trang_thai: { type: "string", enum: ["hoan_thanh", "dang_lam"] },
+          ngay_hoan_thanh: { ...date, description: "Khi đã hoàn thành; bỏ trống thì lấy ngày bắt đầu." },
+          ket_qua: { type: "string", description: "Kết quả / ghi chú (thời lượng, sản phẩm...)." },
+        }, ["noi_dung", "nhom", "ngay_bat_dau", "trang_thai"]),
+      },
+    }, ["viec"]),
+  },
+];
+
 const databaseTools: Anthropic.Beta.BetaTool[] = [
   {
     name: "tra_co_so_du_lieu",
@@ -218,11 +243,13 @@ const assetTools: Anthropic.Beta.BetaTool[] = [
 ];
 
 /** Tools for a role: work/HR tools always; documents and assets only where the role's module policy allows. */
-export function toolsForModules(modules: readonly string[], scope: "leader" | "self" = "leader") {
+export function toolsForModules(modules: readonly string[], scope: "leader" | "self" = "leader", canQuickReport = false) {
+  const quick = canQuickReport ? quickReportTools : [];
   if (scope === "self") {
-    return [...assistantTools, ...navigationTools, ...databaseTools].filter((tool) => AI_ASSISTANT_SELF_TOOLS.includes(tool.name));
+    return [...assistantTools, ...quick, ...navigationTools, ...databaseTools].filter((tool) => AI_ASSISTANT_SELF_TOOLS.includes(tool.name));
   }
   return [
+    ...quick,
     ...assistantTools,
     ...navigationTools,
     ...databaseTools,
@@ -823,6 +850,15 @@ export async function runAssistantTool(name: string, rawInput: unknown, context:
         return context.modules.includes("documents") ? await documents(input, context) : failure("Vai trò này không được tra sổ tài liệu.");
       case "tra_tai_san":
         return context.modules.includes("assets") ? await assets(input, context) : failure("Vai trò này không được tra tài sản.");
+      case "bao_viec_phat_sinh": {
+        if (!context.actor.rbacPermissions.includes("task.quick_report.create")) return failure("Tài khoản này chưa được quyền báo việc phát sinh.");
+        context.quickReports ??= [];
+        if (context.quickReports.length >= 3) return failure("Đã có 3 phiếu nháp trong lượt này; hãy để người dùng xử lý trước.");
+        const result = validateQuickReportDraft(input, context.today);
+        if (!result.ok) return failure(result.error);
+        context.quickReports.push(result.draft);
+        return json({ ket_qua: "Đã hiện phiếu nháp báo việc phát sinh. CHƯA lưu cho tới khi người dùng bấm Lưu trên phiếu.", phieu: result.draft });
+      }
       case "tao_phieu_giao_viec": {
         if (context.drafts.length >= 5) return failure("Đã có 5 phiếu nháp trong lượt này; hãy để người dùng xử lý trước.");
         const options = await loadOptions(context);

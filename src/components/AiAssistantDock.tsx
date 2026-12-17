@@ -27,6 +27,7 @@ type Briefing = {
 
 const SELF_QUICK_ASKS = [
   "Hôm nay tôi cần làm gì trước?",
+  "Báo việc phát sinh hôm nay",
   "Chấm công tháng này của tôi",
   "Mở danh sách việc của tôi",
   "Tìm hồ sơ trong cơ sở dữ liệu",
