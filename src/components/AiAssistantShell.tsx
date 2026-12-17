@@ -1,0 +1,219 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
+import AppNav from "@/components/AppNav";
+import { useAuth } from "@/lib/auth";
+import { useActionFeedback } from "@/components/ActionFeedbackProvider";
+import { responseErrorMessage } from "@/lib/actionFeedback";
+import { draftToAssignPayload, type TaskDraft } from "@/lib/aiAssistantPolicy.mjs";
+
+type DraftState = TaskDraft & { key: string; status: "draft" | "sending" | "assigned" | "dismissed"; taskId?: string; error?: string };
+type ChatMessage = { id: string; role: "user" | "assistant"; text: string; drafts?: DraftState[]; failed?: boolean };
+
+const SUGGESTIONS = [
+  "Tóm tắt tình hình công việc hôm nay",
+  "Những việc nào đang trễ hạn?",
+  "Hôm nay ai trực, ai nghỉ phép?",
+  "Ai đang ít việc nhất ở từng phòng?",
+];
+const PRIORITY_LABELS = { low: "Thấp", normal: "Bình thường", high: "Cao", urgent: "Khẩn" } as const;
+const controlClass = "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900";
+let sequence = 0;
+const nextId = () => `m${Date.now()}-${sequence += 1}`;
+
+export default function AiAssistantShell({ userLabel }: { userLabel: string }) {
+  const router = useRouter();
+  const { logout } = useAuth();
+  const { notify } = useActionFeedback();
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [input, setInput] = useState("");
+  const [busy, setBusy] = useState(false);
+  const bottomRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" }); }, [messages, busy]);
+
+  const send = async (text: string) => {
+    const question = text.trim();
+    if (!question || busy) return;
+    const userMessage: ChatMessage = { id: nextId(), role: "user", text: question };
+    const history = [...messages.filter((item) => !item.failed), userMessage];
+    setMessages((current) => [...current, userMessage]);
+    setInput("");
+    setBusy(true);
+    try {
+      const response = await fetch("/api/assistant/chat", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ messages: history.map((item) => ({ role: item.role, text: item.text })) }),
+      });
+      const payload = await response.json().catch(() => null) as { ok?: boolean; text?: string; drafts?: TaskDraft[] } | null;
+      if (!payload?.text) throw new Error(response.status === 403 ? "Tài khoản không có quyền dùng Trợ lý AI." : "Trợ lý AI tạm thời không phản hồi.");
+      setMessages((current) => [...current, {
+        id: nextId(),
+        role: "assistant",
+        text: payload.text ?? "",
+        failed: payload.ok !== true,
+        drafts: (payload.drafts ?? []).map((draft, index) => ({ ...draft, key: `${nextId()}-${index}`, status: "draft" })),
+      }]);
+    } catch (error) {
+      setMessages((current) => [...current, { id: nextId(), role: "assistant", text: error instanceof Error ? error.message : "Có lỗi xảy ra.", failed: true }]);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const updateDraft = (key: string, patch: Partial<DraftState>) => setMessages((current) => current.map((message) => (
+    message.drafts?.some((draft) => draft.key === key)
+      ? { ...message, drafts: message.drafts.map((draft) => draft.key === key ? { ...draft, ...patch } : draft) }
+      : message
+  )));
+
+  const assign = async (draft: DraftState) => {
+    if (!draft.title.trim() || !draft.requirements.some((item) => item.trim()) || !draft.dueDate || !draft.dueTime) {
+      updateDraft(draft.key, { error: "Cần có tên việc, ít nhất một yêu cầu, ngày và giờ hạn." });
+      return;
+    }
+    updateDraft(draft.key, { status: "sending", error: undefined });
+    try {
+      const response = await fetch("/api/tasks/assign", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(draftToAssignPayload(draft)),
+      });
+      if (!response.ok) throw new Error(await responseErrorMessage(response, response.status === 403 ? "Anh/chị không có quyền giao công việc này." : "Không thể tạo công việc."));
+      const result = await response.json() as { task: { id: string } };
+      updateDraft(draft.key, { status: "assigned", taskId: result.task.id });
+      notify("success", `Đã giao "${draft.title}" cho ${draft.assigneeName}.`);
+    } catch (error) {
+      const text = error instanceof Error ? error.message : "Có lỗi xảy ra.";
+      updateDraft(draft.key, { status: "draft", error: text });
+      notify("error", text);
+    }
+  };
+
+  const submit = (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); void send(input); };
+
+  return <div className="min-h-screen bg-slate-50 px-3 py-4 text-slate-900 sm:px-4 lg:px-6">
+    <div className="mx-auto flex w-full max-w-[1500px] flex-col gap-3 lg:flex-row lg:gap-4">
+      <AppNav currentPath="/assistant" userLabel={userLabel} onLogout={() => { logout(); router.replace("/login"); }} />
+      <main className="flex min-w-0 flex-1 flex-col gap-3">
+        <header className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border bg-white p-4 shadow-sm">
+          <div>
+            <h1 className="text-2xl font-bold sm:text-3xl">TRỢ LÝ AI</h1>
+            <p className="mt-1 text-sm text-slate-600">Hỏi tình hình công việc, lịch trực, nghỉ phép hoặc nhờ soạn phiếu giao việc. Việc chỉ được giao khi anh/chị bấm Giao việc.</p>
+          </div>
+          {messages.length ? <button type="button" disabled={busy} onClick={() => setMessages([])} className="rounded-lg border px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">Cuộc trò chuyện mới</button> : null}
+        </header>
+
+        <section aria-live="polite" className="flex min-h-[50vh] flex-1 flex-col gap-3 rounded-2xl border bg-white p-3 shadow-sm sm:p-4">
+          {messages.length === 0 ? <div className="m-auto max-w-xl text-center">
+            <p className="font-semibold text-slate-800">Chào {userLabel}, em có thể giúp gì hôm nay?</p>
+            <p className="mt-1 text-sm text-slate-500">Ví dụ: “Giao Lan viết bài phỏng vấn ông X, hạn thứ Sáu, ưu tiên cao”.</p>
+            <div className="mt-4 grid gap-2 sm:grid-cols-2">{SUGGESTIONS.map((item) => <button key={item} type="button" onClick={() => void send(item)} className="rounded-xl border border-orange-200 bg-orange-50 px-3 py-2 text-left text-sm font-medium text-orange-900 hover:bg-orange-100">{item}</button>)}</div>
+          </div> : messages.map((message) => <div key={message.id} className={`flex flex-col gap-2 ${message.role === "user" ? "items-end" : "items-start"}`}>
+            <div className={`max-w-[92%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed sm:max-w-[80%] ${message.role === "user" ? "bg-orange-700 text-white" : message.failed ? "border border-red-200 bg-red-50 text-red-800" : "bg-slate-100 text-slate-900"}`}>
+              {message.role === "user" ? <p className="whitespace-pre-wrap">{message.text}</p> : <RichText text={message.text} />}
+            </div>
+            {message.drafts?.map((draft) => <DraftCard key={draft.key} draft={draft} onChange={(patch) => updateDraft(draft.key, patch)} onAssign={() => void assign(draft)} />)}
+          </div>)}
+          {busy ? <div className="flex items-center gap-2 text-sm text-slate-500"><span className="h-2 w-2 animate-pulse rounded-full bg-orange-500" />Trợ lý đang tra cứu…</div> : null}
+          <div ref={bottomRef} />
+        </section>
+
+        <form onSubmit={submit} className="sticky bottom-2 flex gap-2 rounded-2xl border bg-white p-2 shadow-sm">
+          <label className="sr-only" htmlFor="assistant-input">Nội dung hỏi trợ lý</label>
+          <textarea id="assistant-input" value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void send(input); } }} rows={2} maxLength={4000} placeholder="Nhập câu hỏi hoặc yêu cầu giao việc… (Enter để gửi, Shift+Enter xuống dòng)" className="min-h-[44px] flex-1 resize-none rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-orange-400 focus:outline-none" />
+          <button disabled={busy || !input.trim()} className="self-end rounded-xl bg-orange-700 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">Gửi</button>
+        </form>
+      </main>
+    </div>
+  </div>;
+}
+
+function DraftCard({ draft, onChange, onAssign }: { draft: DraftState; onChange: (patch: Partial<DraftState>) => void; onAssign: () => void }) {
+  if (draft.status === "dismissed") return <p className="text-xs text-slate-500">Đã bỏ phiếu “{draft.title}”.</p>;
+  if (draft.status === "assigned") return <div className="w-full max-w-xl rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">
+    Đã giao “{draft.title}” cho {draft.assigneeName}. {draft.taskId ? <Link href={`/tasks/${draft.taskId}`} className="font-semibold underline">Mở công việc</Link> : null}
+  </div>;
+  const locked = draft.status === "sending";
+  return <div className="w-full max-w-xl rounded-xl border border-orange-200 bg-white p-3 shadow-sm">
+    <p className="text-xs font-semibold uppercase tracking-wide text-orange-700">Phiếu giao việc nháp</p>
+    <div className="mt-2 grid gap-2">
+      <label className="grid gap-1 text-xs font-semibold text-slate-600">Tên công việc<input value={draft.title} disabled={locked} maxLength={500} onChange={(event) => onChange({ title: event.target.value })} className={controlClass} /></label>
+      <label className="grid gap-1 text-xs font-semibold text-slate-600">Yêu cầu (mỗi dòng một ý)<textarea value={draft.requirements.join("\n")} disabled={locked} rows={Math.min(6, Math.max(2, draft.requirements.length))} onChange={(event) => onChange({ requirements: event.target.value.split("\n") })} className={controlClass} /></label>
+      <div className="grid gap-2 sm:grid-cols-3">
+        <label className="grid gap-1 text-xs font-semibold text-slate-600">Hạn<input type="date" value={draft.dueDate} disabled={locked} onChange={(event) => onChange({ dueDate: event.target.value })} className={controlClass} /></label>
+        <label className="grid gap-1 text-xs font-semibold text-slate-600">Giờ<input type="time" value={draft.dueTime} disabled={locked} onChange={(event) => onChange({ dueTime: event.target.value })} className={controlClass} /></label>
+        <label className="grid gap-1 text-xs font-semibold text-slate-600">Ưu tiên<select value={draft.priority} disabled={locked} onChange={(event) => onChange({ priority: event.target.value as DraftState["priority"] })} className={controlClass}>{Object.entries(PRIORITY_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+      </div>
+      <dl className="grid gap-1 rounded-lg bg-slate-50 p-2 text-sm">
+        <Row label="Phòng ban">{draft.departmentName}</Row>
+        <Row label="Người thực hiện">{draft.assigneeName}</Row>
+        {draft.collaborators.length ? <Row label="Phối hợp">{draft.collaborators.map((item) => item.name).join(", ")}</Row> : null}
+        {draft.watchers.length ? <Row label="Theo dõi thêm">{draft.watchers.map((item) => item.name).join(", ")}</Row> : null}
+        <Row label="Người duyệt">Anh/chị (người giao việc)</Row>
+      </dl>
+      {draft.error ? <p role="alert" className="text-sm text-red-700">{draft.error}</p> : null}
+      <div className="flex gap-2">
+        <button type="button" disabled={locked} onClick={onAssign} className="flex-1 rounded-lg bg-orange-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">{locked ? "Đang giao…" : "Giao việc"}</button>
+        <button type="button" disabled={locked} onClick={() => onChange({ status: "dismissed" })} className="rounded-lg border px-3 py-2 text-sm font-semibold text-slate-700 disabled:opacity-50">Bỏ phiếu</button>
+      </div>
+    </div>
+  </div>;
+}
+
+function Row({ label, children }: { label: string; children: ReactNode }) {
+  return <div className="flex gap-2"><dt className="w-28 shrink-0 text-slate-500">{label}</dt><dd className="font-medium text-slate-900">{children}</dd></div>;
+}
+
+/** Minimal, safe Markdown: paragraphs, "-" / "1." lists, **bold** and internal links only. */
+function RichText({ text }: { text: string }) {
+  const blocks: ReactNode[] = [];
+  let list: { ordered: boolean; items: string[] } | null = null;
+  const flush = () => {
+    if (!list) return;
+    const items = list.items.map((item, index) => <li key={index}>{inline(item)}</li>);
+    blocks.push(list.ordered ? <ol key={blocks.length} className="ml-5 list-decimal space-y-0.5">{items}</ol> : <ul key={blocks.length} className="ml-5 list-disc space-y-0.5">{items}</ul>);
+    list = null;
+  };
+  for (const raw of text.split("\n")) {
+    const line = raw.trimEnd();
+    const bullet = line.match(/^\s*[-*•]\s+(.*)$/);
+    const numbered = line.match(/^\s*\d+[.)]\s+(.*)$/);
+    if (bullet || numbered) {
+      const ordered = Boolean(numbered);
+      if (list && list.ordered !== ordered) flush();
+      list ??= { ordered, items: [] };
+      list.items.push((bullet ?? numbered)![1]);
+      continue;
+    }
+    flush();
+    if (!line.trim()) continue;
+    const heading = line.match(/^#{1,4}\s+(.*)$/);
+    blocks.push(<p key={blocks.length} className={heading ? "font-semibold" : undefined}>{inline(heading ? heading[1] : line)}</p>);
+  }
+  flush();
+  return <div className="space-y-2">{blocks}</div>;
+}
+
+function inline(text: string): ReactNode[] {
+  const parts: ReactNode[] = [];
+  const pattern = /\[([^\]]+)\]\(([^)\s]+)\)|\*\*([^*]+)\*\*/g;
+  let last = 0;
+  for (const match of text.matchAll(pattern)) {
+    if (match.index > last) parts.push(text.slice(last, match.index));
+    if (match[1]) {
+      const href = match[2];
+      parts.push(href.startsWith("/") && !href.startsWith("//")
+        ? <Link key={parts.length} href={href} className="font-medium text-orange-700 underline">{match[1]}</Link>
+        : match[1]);
+    } else {
+      parts.push(<strong key={parts.length}>{match[3]}</strong>);
+    }
+    last = match.index + match[0].length;
+  }
+  if (last < text.length) parts.push(text.slice(last));
+  return parts;
+}

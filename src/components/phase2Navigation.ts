@@ -21,7 +21,7 @@ export type Phase2NavigationAccess = {
 };
 
 export type Phase2NavigationItem = {
-  id: "projects" | "assign" | "attendance" | "attendance-admin" | "duty-schedule" | "online-work" | "online-work-admin" | "duty-roster" | "tasks" | "assets" | "my-assets" | "asset-status-requests" | "evaluations" | "account" | "users" | "departments"
+  id: "projects" | "assign" | "assistant" | "attendance" | "attendance-admin" | "duty-schedule" | "online-work" | "online-work-admin" | "duty-roster" | "tasks" | "assets" | "my-assets" | "asset-status-requests" | "evaluations" | "account" | "users" | "departments"
     | "department-plan" | "evaluation-summary" | "permissions" | "evaluation-rubrics" | "evaluation-cycles" | "work-schedule" | "work-schedule-leader" | "work-schedule-staff" | "work-schedule-admin" | "work-report" | "weekly-report" | "journalism-tasks" | "journalism-structures" | "journalism-reports" | "journalism-calendar" | "announcements" | "library" | "database";
   href: string;
 };
@@ -55,6 +55,9 @@ export function getPhase2Navigation(
         ? [
             { id: "assign", href: "/tasks/assign" } as const,
           ]
+        : []),
+      ...(["tong_bien_tap", "admin"].includes(access.roleCode)
+        ? [{ id: "assistant", href: "/assistant" } as const]
         : []),
       { id: "tasks", href: "/tasks" },
       ...(access.roleCode === "admin" || access.hasProjectMembership || access.canCreateProject ? [{ id: "projects", href: "/projects" } as const] : []),

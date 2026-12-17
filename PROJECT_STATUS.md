@@ -1,3 +1,7 @@
+# Trợ lý AI cho Tổng biên tập - 2026-12-17
+
+Latest Feature: Trợ lý AI tại /assistant (chỉ tong_bien_tap và admin): chat trên web, Claude tra cứu chỉ đọc dữ liệu công việc, chấm công, nghỉ phép, lịch, tài liệu, tài sản. Cần đặt ANTHROPIC_API_KEY trên VPS bằng `sudo bash scripts/set-anthropic-key.sh`.
+
 # CSDL bulk approval completion - 2026-11-28
 
 Current Phase: EDIT-only implementation complete; offline verification recorded.

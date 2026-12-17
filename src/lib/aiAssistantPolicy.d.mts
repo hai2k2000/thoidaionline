@@ -1,0 +1,36 @@
+export declare const AI_ASSISTANT_ROLES: readonly string[];
+export declare const AI_ASSISTANT_MAX_HISTORY: number;
+export declare const AI_ASSISTANT_MAX_MESSAGE_CHARS: number;
+export declare const AI_ASSISTANT_TIME_ZONE: string;
+export declare const OPEN_TASK_STATUSES: readonly string[];
+
+export type AssistantTurn = { role: "user" | "assistant"; text: string };
+export type AssistantPerson = { id: string; fullName: string; departmentId: string | null };
+export type AssistantDepartment = { id: string; name: string; hasManager: boolean };
+export type TaskPriority = "low" | "normal" | "high" | "urgent";
+
+export type TaskDraft = {
+  title: string;
+  requirements: string[];
+  departmentId: string;
+  departmentName: string;
+  assigneeId: string;
+  assigneeName: string;
+  dueDate: string;
+  dueTime: string;
+  priority: TaskPriority;
+  collaborators: { id: string; name: string }[];
+  watchers: { id: string; name: string }[];
+};
+
+export declare function canUseAiAssistant(roleCode: string | null | undefined): boolean;
+export declare function vietnamToday(now?: Date): string;
+export declare function addDays(date: string, days: number): string;
+export declare function isDateString(value: unknown): value is string;
+export declare function normalizeHistory(raw: unknown): AssistantTurn[] | null;
+export declare function validateTaskDraft(
+  input: unknown,
+  options: { departments: AssistantDepartment[]; people: AssistantPerson[] },
+  today: string,
+): { ok: true; draft: TaskDraft } | { ok: false; error: string };
+export declare function draftToAssignPayload(draft: TaskDraft): Record<string, unknown>;
