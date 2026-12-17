@@ -24,11 +24,38 @@ const controlClass = "w-full rounded-lg border border-slate-300 bg-white px-3 py
 let sequence = 0;
 const nextId = () => `m${Date.now()}-${sequence += 1}`;
 
+const STORAGE_KEY = "td-ai-assistant-chat-v1";
+
+function loadStoredMessages(): ChatMessage[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.sessionStorage.getItem(STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) as ChatMessage[] : [];
+    // A draft that was mid-send when the page changed goes back to draft so it can be resent.
+    return Array.isArray(parsed) ? parsed.map((message) => ({ ...message, drafts: message.drafts?.map((draft) => draft.status === "sending" ? { ...draft, status: "draft" as const } : draft) })) : [];
+  } catch {
+    return [];
+  }
+}
+
 export default function AiAssistantShell({ userLabel, address = "anh/chị", isAdmin = false }: { userLabel: string; address?: string; isAdmin?: boolean }) {
   const router = useRouter();
   const { logout } = useAuth();
+  return <div className="min-h-screen bg-slate-50 px-3 py-4 text-slate-900 sm:px-4 lg:px-6">
+    <div className="mx-auto flex w-full max-w-[1500px] flex-col gap-3 lg:flex-row lg:gap-4">
+      <AppNav currentPath="/assistant" userLabel={userLabel} onLogout={() => { logout(); router.replace("/login"); }} />
+      <main className="flex min-w-0 flex-1 flex-col gap-3">
+        <AiAssistantChat address={address} isAdmin={isAdmin} />
+      </main>
+    </div>
+  </div>;
+}
+
+/** Khung chat dùng chung cho trang Trợ lý AI và ô trợ lý ở góc màn hình. Lịch sử giữ trong phiên trình duyệt. */
+export function AiAssistantChat({ address = "anh/chị", isAdmin = false, compact = false }: { address?: string; isAdmin?: boolean; compact?: boolean }) {
   const { notify } = useActionFeedback();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [restored, setRestored] = useState(false);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -43,6 +70,19 @@ export default function AiAssistantShell({ userLabel, address = "anh/chị", isA
       .catch(() => undefined);
     return () => controller.abort();
   }, [isAdmin]);
+
+  useEffect(() => {
+    setMessages(loadStoredMessages());
+    setRestored(true);
+    const sync = (event: StorageEvent) => { if (event.key === STORAGE_KEY) setMessages(loadStoredMessages()); };
+    window.addEventListener("storage", sync);
+    return () => window.removeEventListener("storage", sync);
+  }, []);
+
+  useEffect(() => {
+    if (!restored) return;
+    try { window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(messages.slice(-40))); } catch { /* storage full or blocked */ }
+  }, [messages, restored]);
 
   useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" }); }, [messages, busy]);
 
@@ -114,23 +154,20 @@ export default function AiAssistantShell({ userLabel, address = "anh/chị", isA
 
   const submit = (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); void send(input); };
 
-  return <div className="min-h-screen bg-slate-50 px-3 py-4 text-slate-900 sm:px-4 lg:px-6">
-    <div className="mx-auto flex w-full max-w-[1500px] flex-col gap-3 lg:flex-row lg:gap-4">
-      <AppNav currentPath="/assistant" userLabel={userLabel} onLogout={() => { logout(); router.replace("/login"); }} />
-      <main className="flex min-w-0 flex-1 flex-col gap-3">
-        <header className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border bg-white p-4 shadow-sm">
+  return <div className={`flex min-h-0 flex-1 flex-col ${compact ? "gap-2" : "gap-3"}`}>
+        {compact ? (messages.length ? <div className="flex justify-end"><button type="button" disabled={busy} onClick={() => setMessages([])} className="rounded-lg border px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">Cuộc trò chuyện mới</button></div> : null) : <header className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border bg-white p-4 shadow-sm">
           <div>
             <h1 className="text-2xl font-bold sm:text-3xl">TRỢ LÝ AI</h1>
             <p className="mt-1 text-sm text-slate-600">Hỏi tình hình công việc, lịch trực, nghỉ phép hoặc nhờ soạn phiếu giao việc. Việc chỉ được giao khi {address} bấm Giao việc.</p>
           </div>
           {messages.length ? <button type="button" disabled={busy} onClick={() => setMessages([])} className="rounded-lg border px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">Cuộc trò chuyện mới</button> : null}
-        </header>
+        </header>}
 
-        <section aria-live="polite" className="flex min-h-[50vh] flex-1 flex-col gap-3 rounded-2xl border bg-white p-3 shadow-sm sm:p-4">
+        <section aria-live="polite" className={compact ? "flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-1" : "flex min-h-[50vh] flex-1 flex-col gap-3 rounded-2xl border bg-white p-3 shadow-sm sm:p-4"}>
           {messages.length === 0 ? <div className="m-auto max-w-xl text-center">
             <p className="font-semibold text-slate-800">Chào {address}, em có thể giúp gì cho {address} hôm nay?</p>
             <p className="mt-1 text-sm text-slate-500">Ví dụ: “Giao Lan viết bài phỏng vấn ông X, hạn thứ Sáu, ưu tiên cao”.</p>
-            <div className="mt-4 grid gap-2 sm:grid-cols-2">{SUGGESTIONS.map((item) => <button key={item} type="button" onClick={() => void send(item)} className="rounded-xl border border-orange-200 bg-orange-50 px-3 py-2 text-left text-sm font-medium text-orange-900 hover:bg-orange-100">{item}</button>)}</div>
+            <div className={`mt-4 grid gap-2 ${compact ? "" : "sm:grid-cols-2"}`}>{SUGGESTIONS.map((item) => <button key={item} type="button" onClick={() => void send(item)} className="rounded-xl border border-orange-200 bg-orange-50 px-3 py-2 text-left text-sm font-medium text-orange-900 hover:bg-orange-100">{item}</button>)}</div>
           </div> : messages.map((message) => <div key={message.id} className={`flex flex-col gap-2 ${message.role === "user" ? "items-end" : "items-start"}`}>
             <div className={`max-w-[92%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed sm:max-w-[80%] ${message.role === "user" ? "bg-orange-700 text-white" : message.failed ? "border border-red-200 bg-red-50 text-red-800" : "bg-slate-100 text-slate-900"}`}>
               {message.role === "user" ? <p className="whitespace-pre-wrap">{message.text}</p> : <RichText text={message.text} />}
@@ -141,13 +178,11 @@ export default function AiAssistantShell({ userLabel, address = "anh/chị", isA
           <div ref={bottomRef} />
         </section>
 
-        <form onSubmit={submit} className="sticky bottom-2 flex gap-2 rounded-2xl border bg-white p-2 shadow-sm">
-          <label className="sr-only" htmlFor="assistant-input">Nội dung hỏi trợ lý</label>
-          <textarea id="assistant-input" value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void send(input); } }} rows={2} maxLength={4000} placeholder="Nhập câu hỏi hoặc yêu cầu giao việc… (Enter để gửi, Shift+Enter xuống dòng)" className="min-h-[44px] flex-1 resize-none rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-orange-400 focus:outline-none" />
+        <form onSubmit={submit} className={compact ? "flex gap-2 border-t pt-2" : "sticky bottom-2 flex gap-2 rounded-2xl border bg-white p-2 shadow-sm"}>
+          <label className="sr-only" htmlFor={compact ? "assistant-dock-input" : "assistant-input"}>Nội dung hỏi trợ lý</label>
+          <textarea id={compact ? "assistant-dock-input" : "assistant-input"} value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void send(input); } }} rows={2} maxLength={4000} placeholder="Nhập câu hỏi hoặc yêu cầu giao việc… (Enter để gửi, Shift+Enter xuống dòng)" className="min-h-[44px] flex-1 resize-none rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-orange-400 focus:outline-none" />
           <button disabled={busy || !input.trim()} className="self-end rounded-xl bg-orange-700 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">Gửi</button>
         </form>
-      </main>
-    </div>
   </div>;
 }
 

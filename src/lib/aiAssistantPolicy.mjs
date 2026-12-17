@@ -10,6 +10,15 @@ const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
 const PRIORITIES = ["low", "normal", "high", "urgent"];
 
+/** Ô trợ lý ở góc màn hình: chỉ Tổng biên tập, tự mở lần đầu mỗi phiên, ẩn ở trang Trợ lý AI và trang đăng nhập. */
+export const AI_ASSISTANT_DOCK_ROLES = Object.freeze(["tong_bien_tap"]);
+
+export function showAiAssistantDock(roleCode, pathname) {
+  if (!AI_ASSISTANT_DOCK_ROLES.includes(roleCode)) return false;
+  const path = String(pathname ?? "");
+  return !["/assistant", "/login", "/forgot-password", "/reset-password"].some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
+}
+
 export function canUseAiAssistant(roleCode) {
   return AI_ASSISTANT_ROLES.includes(String(roleCode ?? ""));
 }

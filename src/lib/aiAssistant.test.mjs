@@ -164,3 +164,18 @@ test("assistant addresses the user by honorific and given name", async () => {
   const agent = (await import("node:fs")).readFileSync(new URL("./aiAssistantAgent.ts", import.meta.url), "utf8");
   assert.match(agent, /gọi là "\$\{params\.address\}"/);
 });
+
+test("corner assistant dock is for the editor-in-chief only and stays off the full assistant and login pages", async () => {
+  const { showAiAssistantDock } = await import("./aiAssistantPolicy.mjs");
+  assert.equal(showAiAssistantDock("tong_bien_tap", "/"), true);
+  assert.equal(showAiAssistantDock("tong_bien_tap", "/tasks/abc"), true);
+  assert.equal(showAiAssistantDock("tong_bien_tap", "/assistant"), false);
+  assert.equal(showAiAssistantDock("tong_bien_tap", "/login"), false);
+  assert.equal(showAiAssistantDock("admin", "/"), false);
+  assert.equal(showAiAssistantDock("pho_tong_bien_tap", "/"), false);
+  const fs = await import("node:fs");
+  const layout = fs.readFileSync(new URL("../app/layout.tsx", import.meta.url), "utf8");
+  assert.match(layout, /<AiAssistantDock \/><\/AuthProvider>/);
+  const dock = fs.readFileSync(new URL("../components/AiAssistantDock.tsx", import.meta.url), "utf8");
+  assert.match(dock, /stored === null \? true/);
+});
