@@ -118,6 +118,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       await fetch("/api/auth/logout", { method: "POST", cache: "no-store", credentials: "same-origin" });
     } finally {
       localStorage.removeItem(SESSION_KEY);
+      // Trợ lý AI: xoá lịch sử chat và trạng thái thanh bên của phiên này khi đăng xuất.
+      try {
+        for (const item of Object.keys(sessionStorage)) if (item.startsWith("td-ai-assistant")) sessionStorage.removeItem(item);
+      } catch { /* storage blocked */ }
       setUser(null);
     }
   };
