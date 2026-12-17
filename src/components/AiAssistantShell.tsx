@@ -31,12 +31,15 @@ const controlClass = "w-full rounded-lg border border-slate-300 bg-white px-3 py
 let sequence = 0;
 const nextId = () => `m${Date.now()}-${sequence += 1}`;
 
-const STORAGE_KEY = "td-ai-assistant-chat-v1";
+/** Lịch sử chat giữ theo từng tài khoản, để đăng nhập tài khoản khác trên cùng trình duyệt không thấy chat cũ. */
+const STORAGE_PREFIX = "td-ai-assistant-chat-v2:";
+const storageKey = (userId: string) => `${STORAGE_PREFIX}${userId}`;
 
-function loadStoredMessages(): ChatMessage[] {
+function loadStoredMessages(key: string): ChatMessage[] {
   if (typeof window === "undefined") return [];
   try {
-    const raw = window.sessionStorage.getItem(STORAGE_KEY);
+    window.sessionStorage.removeItem("td-ai-assistant-chat-v1");
+    const raw = window.sessionStorage.getItem(key);
     const parsed = raw ? JSON.parse(raw) as ChatMessage[] : [];
     // A draft that was mid-send when the page changed goes back to draft so it can be resent.
     return Array.isArray(parsed) ? parsed.map((message) => ({ ...message, drafts: message.drafts?.map((draft) => draft.status === "sending" ? { ...draft, status: "draft" as const } : draft) })) : [];
@@ -62,6 +65,8 @@ export default function AiAssistantShell({ userLabel, address = "anh/chị", isA
 export function AiAssistantChat({ address = "anh/chị", isAdmin = false, compact = false, intro, scope = "leader" }: { address?: string; isAdmin?: boolean; compact?: boolean; intro?: (ask: (text: string) => void) => ReactNode; scope?: "leader" | "self" }) {
   const { notify } = useActionFeedback();
   const router = useRouter();
+  const { user } = useAuth();
+  const key = user?.id ? storageKey(user.id) : null;
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [restored, setRestored] = useState(false);
   const [input, setInput] = useState("");
@@ -80,17 +85,19 @@ export function AiAssistantChat({ address = "anh/chị", isAdmin = false, compac
   }, [isAdmin]);
 
   useEffect(() => {
-    setMessages(loadStoredMessages());
+    setRestored(false);
+    if (!key) { setMessages([]); return; }
+    setMessages(loadStoredMessages(key));
     setRestored(true);
-    const sync = (event: StorageEvent) => { if (event.key === STORAGE_KEY) setMessages(loadStoredMessages()); };
+    const sync = (event: StorageEvent) => { if (event.key === key) setMessages(loadStoredMessages(key)); };
     window.addEventListener("storage", sync);
     return () => window.removeEventListener("storage", sync);
-  }, []);
+  }, [key]);
 
   useEffect(() => {
-    if (!restored) return;
-    try { window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(messages.slice(-40))); } catch { /* storage full or blocked */ }
-  }, [messages, restored]);
+    if (!restored || !key) return;
+    try { window.sessionStorage.setItem(key, JSON.stringify(messages.slice(-40))); } catch { /* storage full or blocked */ }
+  }, [messages, restored, key]);
 
   useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" }); }, [messages, busy]);
 
