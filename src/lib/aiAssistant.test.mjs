@@ -388,3 +388,50 @@ test("assistant keeps a private memory per account and refuses sensitive notes",
   assert.match(agent, /memoryPromptBlock\(await listMemories\(params\.actor\.id\)\)/);
   assert.equal(agent.match(/Bộ nhớ riêng: bên dưới có phần/g)?.length, 2);
 });
+
+test("support tickets: validated, redacted, only the reporter or Admin sees them", async () => {
+  const { validateSupportTicket, validateTicketUpdate, redactSensitive, SUPPORT_TICKET_STATUSES } = await import("./supportTickets.mjs");
+  const ok = validateSupportTicket({ tieu_de: " Không xuất được Word ", mo_ta: "Bấm Xuất báo cáo thì lỗi, SĐT 0902 143 083", loai: "loi", page: "/tasks" });
+  assert.equal(ok.ok, true);
+  assert.equal(ok.ticket.title, "Không xuất được Word");
+  assert.match(ok.ticket.description, /\[đã ẩn\]/);
+  assert.doesNotMatch(ok.ticket.description, /0902/);
+  assert.equal(ok.ticket.page, "/tasks");
+  assert.equal(validateSupportTicket({ title: "ab", description: "xyz" }).ok, false);
+  assert.equal(validateSupportTicket({ title: "abc", description: "xyz", category: "hack", page: "//evil.com" }).ticket.category, "loi");
+  assert.equal(validateSupportTicket({ title: "abc", description: "xyz", page: "//evil.com" }).ticket.page, null);
+  assert.match(redactSensitive("mật khẩu: abc123"), /mật khẩu \[đã ẩn\]/);
+  assert.equal(validateTicketUpdate({ status: "da_xu_ly", adminNote: " Đã sửa " }).patch.admin_note, "Đã sửa");
+  assert.equal(validateTicketUpdate({ status: "xoa" }).ok, false);
+  assert.deepEqual([...SUPPORT_TICKET_STATUSES], ["moi", "dang_xu_ly", "da_xu_ly", "tu_choi"]);
+
+  const list = read("../app/api/support-tickets/route.ts");
+  assert.match(list, /if \(all && !isAdmin\) return apiError\("forbidden", 403\)/);
+  assert.match(list, /listSupportTickets\(all \? null : guard\.actor\.id/);
+  const patch = read("../app/api/support-tickets/[id]/route.ts");
+  assert.match(patch, /role_code !== "admin"\) return apiError\("forbidden", 403\)/);
+  const migration = read("../../supabase/migrations/20261218090000_support_tickets.sql");
+  assert.match(migration, /enable row level security/);
+  assert.match(migration, /revoke all on table public\.support_tickets from public, anon, authenticated/);
+});
+
+test("assistant offers to send unsolved problems to Admin and only Admin gets system status", async () => {
+  const { AI_ASSISTANT_SELF_TOOLS, AI_ASSISTANT_PAGES, normalizeStoredChat } = await import("./aiAssistantPolicy.mjs");
+  assert.ok(AI_ASSISTANT_SELF_TOOLS.includes("gui_yeu_cau_ho_tro"));
+  assert.ok(!AI_ASSISTANT_SELF_TOOLS.includes("tinh_trang_he_thong"));
+  assert.equal(AI_ASSISTANT_PAGES.ticket_ho_tro.path, "/support-tickets");
+  const stored = normalizeStoredChat([{ id: "a", role: "assistant", text: "x", supportTickets: [{ status: "sending", title: "t" }] }]);
+  assert.equal(stored[0].supportTickets[0].status, "draft");
+  const tools = read("./aiAssistantTools.ts");
+  assert.match(tools, /\.\.\.\(isAdmin \? adminTools : \[\]\)/);
+  assert.match(tools, /if \(context\.actor\.roleCode !== "admin"\) return failure\("Chỉ Admin xem được tình trạng hệ thống\."\)/);
+  assert.match(tools, /CHƯA gửi cho tới khi người dùng bấm/);
+  const agent = read("./aiAssistantAgent.ts");
+  assert.equal(agent.match(/Anh\/chị có muốn em gửi vấn đề này cho Admin xử lý không\?/g)?.length, 2);
+  assert.match(agent, /params\.actor\.roleCode === "admin"\)/);
+  const shell = read("../components/AiAssistantShell.tsx");
+  assert.match(shell, /Gửi lỗi này cho Admin/);
+  assert.match(shell, /"\/api\/support-tickets"/);
+  const status = read("./aiAssistantSystemStatus.ts");
+  assert.doesNotMatch(status, /process\.env\.[A-Z_]*(KEY|SECRET|TOKEN)/);
+});

@@ -1,0 +1,12 @@
+export type SupportTicketStatus = "moi" | "dang_xu_ly" | "da_xu_ly" | "tu_choi";
+export type SupportTicketCategory = "loi" | "yeu_cau" | "khac";
+export type SupportTicketInput = { title: string; description: string; category: SupportTicketCategory; context: string | null; page: string | null };
+export declare const SUPPORT_TICKET_STATUSES: readonly SupportTicketStatus[];
+export declare const SUPPORT_TICKET_OPEN_STATUSES: readonly SupportTicketStatus[];
+export declare const SUPPORT_TICKET_STATUS_LABELS: Readonly<Record<SupportTicketStatus, string>>;
+export declare const SUPPORT_TICKET_CATEGORIES: readonly SupportTicketCategory[];
+export declare const SUPPORT_TICKET_CATEGORY_LABELS: Readonly<Record<SupportTicketCategory, string>>;
+export declare function redactSensitive(text: unknown): string;
+export declare function validateSupportTicket(input: unknown): { ok: true; ticket: SupportTicketInput } | { ok: false; error: string };
+export declare function validateTicketUpdate(input: unknown): { ok: true; patch: { status?: SupportTicketStatus; admin_note?: string | null } } | { ok: false; error: string };
+export declare function ticketCode(ticketNo: number | null | undefined): string;

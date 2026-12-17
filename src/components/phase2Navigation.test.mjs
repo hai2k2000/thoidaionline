@@ -27,7 +27,7 @@ test("work and schedule navigation is preserved", () => {
   const navigation = getPhase2Navigation({ ...employee, canAssignTask: true });
   assert.deepEqual(navigation.primary.slice(0, 3), [{ id: "announcements", href: "/announcements" }, { id: "assign", href: "/tasks/assign" }, { id: "tasks", href: "/tasks" }]);
   for (const id of ["attendance", "work-schedule", "work-schedule-staff", "duty-schedule", "online-work"]) assert.ok(navigation.primary.some(item => item.id === id));
-  assert.deepEqual(navigation.account, [{ id: "account", href: "/account" }]);
+  assert.deepEqual(navigation.account, [{ id: "account", href: "/account" }, { id: "support-tickets", href: "/support-tickets" }]);
   assert.deepEqual(navigation.configuration, []);
 });
 test("attendance admin navigation follows view_all scopes", () => {
