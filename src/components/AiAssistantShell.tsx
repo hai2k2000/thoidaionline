@@ -7,19 +7,24 @@ import AppNav from "@/components/AppNav";
 import { useAuth } from "@/lib/auth";
 import { useActionFeedback } from "@/components/ActionFeedbackProvider";
 import { responseErrorMessage } from "@/lib/actionFeedback";
-import { draftToAssignPayload, isSafeAssistantHref, type AssistantNavigation, type QuickReportDraft, type QuickReportDraftRow, type TaskDraft, type TaskReportDraft } from "@/lib/aiAssistantPolicy.mjs";
+import { draftToAssignPayload, isSafeAssistantHref, type AssistantNavigation, type QuickReportDraft, type QuickReportDraftRow, type TaskDraft, type TaskReportDraft, type ProgressDraft, type LeaveDraft } from "@/lib/aiAssistantPolicy.mjs";
 
 type Assigner = { id: string; label: string };
 type DraftState = TaskDraft & { onBehalfOfId?: string; key: string; status: "draft" | "sending" | "assigned" | "dismissed"; taskId?: string; error?: string };
 type QuickState = QuickReportDraft & { key: string; requestId: string; status: "draft" | "sending" | "saved" | "dismissed"; error?: string };
 type ReportState = TaskReportDraft & { key: string; status: "draft" | "sending"; error?: string; downloaded?: boolean };
-type ChatMessage = { id: string; role: "user" | "assistant"; text: string; drafts?: DraftState[]; quickReports?: QuickState[]; taskReports?: ReportState[]; failed?: boolean; navigation?: AssistantNavigation };
+type SimpleState = { key: string; status: "draft" | "sending" | "sent" | "dismissed"; error?: string };
+type ProgressState = ProgressDraft & SimpleState;
+type LeaveState = LeaveDraft & SimpleState;
+type ChatMessage = { id: string; role: "user" | "assistant"; text: string; progressReports?: ProgressState[]; leaveRequests?: LeaveState[]; drafts?: DraftState[]; quickReports?: QuickState[]; taskReports?: ReportState[]; failed?: boolean; navigation?: AssistantNavigation };
 
 const QUICK_CATEGORIES: [string, string][] = [["computer", "CNTT / Máy tính"], ["network", "Mạng / Internet"], ["printer_device", "Máy in / Thiết bị"], ["facilities", "Điện / Cơ sở vật chất"], ["official_document", "Công văn"], ["administration", "Hành chính"], ["other", "Khác"]];
 
 const SELF_SUGGESTIONS = [
   "Hôm nay tôi cần làm gì trước?",
   "Báo việc phát sinh hôm nay",
+  "Báo tiến độ việc đang làm",
+  "Xin nghỉ chiều thứ Sáu",
   "Xuất báo cáo công việc tuần này",
   "Chấm công tháng này của tôi",
   "Mở danh sách việc của tôi",
@@ -47,7 +52,7 @@ function loadStoredMessages(key: string): ChatMessage[] {
     const raw = window.sessionStorage.getItem(key);
     const parsed = raw ? JSON.parse(raw) as ChatMessage[] : [];
     // A draft that was mid-send when the page changed goes back to draft so it can be resent.
-    return Array.isArray(parsed) ? parsed.map((message) => ({ ...message, drafts: message.drafts?.map((draft) => draft.status === "sending" ? { ...draft, status: "draft" as const } : draft), quickReports: message.quickReports?.map((draft) => draft.status === "sending" ? { ...draft, status: "draft" as const } : draft), taskReports: message.taskReports?.map((report) => report.status === "sending" ? { ...report, status: "draft" as const } : report) })) : [];
+    return Array.isArray(parsed) ? parsed.map((message) => ({ ...message, drafts: message.drafts?.map((draft) => draft.status === "sending" ? { ...draft, status: "draft" as const } : draft), quickReports: message.quickReports?.map((draft) => draft.status === "sending" ? { ...draft, status: "draft" as const } : draft), taskReports: message.taskReports?.map((report) => report.status === "sending" ? { ...report, status: "draft" as const } : report), progressReports: message.progressReports?.map((draft) => draft.status === "sending" ? { ...draft, status: "draft" as const } : draft), leaveRequests: message.leaveRequests?.map((draft) => draft.status === "sending" ? { ...draft, status: "draft" as const } : draft) })) : [];
   } catch {
     return [];
   }
@@ -120,7 +125,7 @@ export function AiAssistantChat({ address = "anh/chị", isAdmin = false, compac
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ messages: history.map((item) => ({ role: item.role, text: item.text })) }),
       });
-      const payload = await response.json().catch(() => null) as { ok?: boolean; text?: string; drafts?: TaskDraft[]; quickReports?: QuickReportDraft[]; taskReports?: TaskReportDraft[]; navigation?: AssistantNavigation } | null;
+      const payload = await response.json().catch(() => null) as { ok?: boolean; text?: string; drafts?: TaskDraft[]; quickReports?: QuickReportDraft[]; taskReports?: TaskReportDraft[]; progressReports?: ProgressDraft[]; leaveRequests?: LeaveDraft[]; navigation?: AssistantNavigation } | null;
       if (!payload?.text) throw new Error(response.status === 403 ? "Tài khoản không có quyền dùng Trợ lý AI." : "Trợ lý AI tạm thời không phản hồi.");
       setMessages((current) => [...current, {
         id: nextId(),
@@ -128,6 +133,8 @@ export function AiAssistantChat({ address = "anh/chị", isAdmin = false, compac
         text: payload.text ?? "",
         failed: payload.ok !== true,
         drafts: (payload.drafts ?? []).map((draft, index) => ({ ...draft, key: `${nextId()}-${index}`, status: "draft" })),
+        progressReports: (payload.progressReports ?? []).map((draft, index) => ({ ...draft, key: `${nextId()}-p${index}`, status: "draft" })),
+        leaveRequests: (payload.leaveRequests ?? []).map((draft, index) => ({ ...draft, key: `${nextId()}-l${index}`, status: "draft" })),
         taskReports: (payload.taskReports ?? []).map((report, index) => ({ ...report, key: `${nextId()}-r${index}`, status: "draft" })),
         quickReports: (payload.quickReports ?? []).map((draft, index) => ({ ...draft, key: `${nextId()}-q${index}`, requestId: crypto.randomUUID(), status: "draft" })),
         ...(payload.navigation && isSafeAssistantHref(payload.navigation.href) ? { navigation: payload.navigation } : {}),
@@ -207,6 +214,27 @@ export function AiAssistantChat({ address = "anh/chị", isAdmin = false, compac
     }
   };
 
+  const updateSimple = <K extends "progressReports" | "leaveRequests">(field: K, key: string, patch: Partial<ProgressState & LeaveState>) => setMessages((current) => current.map((message) => {
+    const list = message[field] as SimpleState[] | undefined;
+    return list?.some((item) => item.key === key) ? { ...message, [field]: list.map((item) => item.key === key ? { ...item, ...patch } : item) } : message;
+  }));
+
+  /** Gửi phiếu nháp khi người dùng bấm: đúng API của trang chi tiết việc / Nghỉ phép. */
+  const sendSimple = async (field: "progressReports" | "leaveRequests", draft: ProgressState | LeaveState, path: string, body: object, success: string) => {
+    updateSimple(field, draft.key, { status: "sending", error: undefined });
+    try {
+      const response = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      if (!response.ok) throw new Error(await responseErrorMessage(response, response.status === 403 ? "Tài khoản không có quyền thực hiện việc này." : "Không gửi được."));
+      updateSimple(field, draft.key, { status: "sent" });
+      notify("success", success);
+      router.refresh();
+    } catch (error) {
+      const text = error instanceof Error ? error.message : "Có lỗi xảy ra.";
+      updateSimple(field, draft.key, { status: "draft", error: text });
+      notify("error", text);
+    }
+  };
+
   const updateReport = (key: string, patch: Partial<ReportState>) => setMessages((current) => current.map((message) => (
     message.taskReports?.some((report) => report.key === key)
       ? { ...message, taskReports: message.taskReports.map((report) => report.key === key ? { ...report, ...patch } : report) }
@@ -272,6 +300,8 @@ export function AiAssistantChat({ address = "anh/chị", isAdmin = false, compac
               {message.role === "user" ? <p className="whitespace-pre-wrap">{message.text}</p> : <RichText text={message.text} />}
             </div>
             {message.navigation ? <Link href={message.navigation.href} className="inline-flex items-center gap-1.5 rounded-full border border-orange-200 bg-orange-50 px-3 py-1 text-xs font-semibold text-orange-800 hover:bg-orange-100"><span aria-hidden="true">↗</span>Đã mở: {message.navigation.label}</Link> : null}
+            {message.progressReports?.map((draft) => <ProgressCard key={draft.key} draft={draft} onChange={(patch) => updateSimple("progressReports", draft.key, patch)} onSend={() => void sendSimple("progressReports", draft, `/api/tasks/${draft.taskId}/progress-reports`, { reportedOn: draft.reportedOn, reportStatus: draft.reportStatus, progressText: draft.progressText, blockers: draft.blockers || null }, "Đã gửi báo cáo tiến độ.")} />)}
+            {message.leaveRequests?.map((draft) => <LeaveCard key={draft.key} draft={draft} onChange={(patch) => updateSimple("leaveRequests", draft.key, patch)} onSend={() => void sendSimple("leaveRequests", draft, "/api/leave-requests", { startDate: draft.startDate, endDate: draft.endDate, startPeriod: draft.startPeriod, endPeriod: draft.endPeriod, leaveType: draft.leaveType, reason: draft.reason }, "Đã gửi đơn, chờ duyệt.")} />)}
             {message.taskReports?.map((report) => <TaskReportCard key={report.key} report={report} onChange={(patch) => updateReport(report.key, patch)} onDownload={() => void downloadReport(report)} />)}
             {message.quickReports?.map((draft) => <QuickReportCard key={draft.key} draft={draft} onChange={(patch) => updateQuick(draft.key, patch)} onSave={() => void saveQuick(draft)} />)}
             {message.drafts?.map((draft) => <DraftCard key={draft.key} draft={draft} assigners={isAdmin ? assigners : null} onChange={(patch) => updateDraft(draft.key, patch)} onAssign={() => void assign(draft)} />)}
@@ -289,6 +319,54 @@ export function AiAssistantChat({ address = "anh/chị", isAdmin = false, compac
 }
 
 const viDate = (value: string) => value.split("-").reverse().join("/");
+
+const PROGRESS_LABELS: [ProgressDraft["reportStatus"], string][] = [["in_progress", "Đang thực hiện"], ["nearly_done", "Sắp xong"], ["waiting", "Đang chờ"], ["blocked", "Có vướng mắc"]];
+const LEAVE_LABELS: [LeaveDraft["leaveType"], string][] = [["annual", "Nghỉ phép năm"], ["sick", "Nghỉ ốm"], ["personal", "Nghỉ việc riêng"], ["unpaid", "Nghỉ không lương"], ["business", "Đi công tác"]];
+const PERIOD_LABELS: [LeaveDraft["startPeriod"], string][] = [["full", "Cả ngày"], ["morning", "Buổi sáng"], ["afternoon", "Buổi chiều"]];
+
+function CardShell({ title, status, done, error, sendLabel, onSend, onDismiss, children }: { title: string; status: SimpleState["status"]; done: ReactNode; error?: string; sendLabel: string; onSend: () => void; onDismiss: () => void; children: ReactNode }) {
+  if (status === "dismissed") return <p className="text-xs text-slate-500">Đã bỏ phiếu “{title}”.</p>;
+  if (status === "sent") return <div className="w-full max-w-xl rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">{done}</div>;
+  const locked = status === "sending";
+  return <div className="w-full max-w-xl rounded-xl border border-orange-200 bg-white p-3 text-sm shadow-sm">
+    <p className="mb-2 font-semibold text-orange-900">{title} <span className="font-normal text-slate-500">(nháp, chưa gửi)</span></p>
+    <fieldset disabled={locked} className="grid gap-2">{children}</fieldset>
+    {error ? <p className="mt-2 text-xs font-semibold text-red-700">{error}</p> : null}
+    <div className="mt-3 flex flex-wrap gap-2">
+      <button type="button" disabled={locked} onClick={onSend} className="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{locked ? "Đang gửi…" : sendLabel}</button>
+      <button type="button" disabled={locked} onClick={onDismiss} className="rounded-lg border px-3 py-2 text-sm font-semibold text-slate-700">Bỏ phiếu</button>
+    </div>
+  </div>;
+}
+
+function ProgressCard({ draft, onChange, onSend }: { draft: ProgressState; onChange: (patch: Partial<ProgressState>) => void; onSend: () => void }) {
+  const label = "grid gap-1 text-xs font-semibold text-slate-600";
+  return <CardShell title={`Báo cáo tiến độ: ${draft.taskTitle || "công việc"}`} status={draft.status} error={draft.error} sendLabel="Gửi báo cáo tiến độ" onSend={onSend} onDismiss={() => onChange({ status: "dismissed" })}
+    done={<>Đã gửi báo cáo tiến độ. <Link href={`/tasks/${draft.taskId}`} className="font-semibold underline">Mở công việc</Link></>}>
+    <div className="grid grid-cols-2 gap-2">
+      <label className={label}>Ngày<input type="date" value={draft.reportedOn} onChange={(event) => onChange({ reportedOn: event.target.value, error: undefined })} className={controlClass} /></label>
+      <label className={label}>Tình trạng<select value={draft.reportStatus} onChange={(event) => onChange({ reportStatus: event.target.value as ProgressDraft["reportStatus"], error: undefined })} className={controlClass}>{PROGRESS_LABELS.map(([value, text]) => <option key={value} value={value}>{text}</option>)}</select></label>
+    </div>
+    <label className={label}>Nội dung tiến độ<textarea value={draft.progressText} maxLength={10000} onChange={(event) => onChange({ progressText: event.target.value, error: undefined })} className={`${controlClass} min-h-20`} /></label>
+    {draft.reportStatus === "blocked" || draft.blockers ? <label className={label}>Vướng mắc<textarea value={draft.blockers} maxLength={10000} onChange={(event) => onChange({ blockers: event.target.value, error: undefined })} className={`${controlClass} min-h-14`} /></label> : null}
+  </CardShell>;
+}
+
+function LeaveCard({ draft, onChange, onSend }: { draft: LeaveState; onChange: (patch: Partial<LeaveState>) => void; onSend: () => void }) {
+  const label = "grid gap-1 text-xs font-semibold text-slate-600";
+  const typeLabel = LEAVE_LABELS.find(([value]) => value === draft.leaveType)?.[1] ?? "Đơn nghỉ";
+  return <CardShell title={typeLabel} status={draft.status} error={draft.error} sendLabel="Gửi đơn" onSend={onSend} onDismiss={() => onChange({ status: "dismissed" })}
+    done={<>Đã gửi đơn {typeLabel.toLowerCase()} {viDate(draft.startDate)}{draft.endDate !== draft.startDate ? ` – ${viDate(draft.endDate)}` : ""}, đang chờ duyệt. <Link href="/attendance" className="font-semibold underline">Xem ở Chấm công</Link></>}>
+    <label className={label}>Loại đơn<select value={draft.leaveType} onChange={(event) => onChange({ leaveType: event.target.value as LeaveDraft["leaveType"], error: undefined })} className={controlClass}>{LEAVE_LABELS.map(([value, text]) => <option key={value} value={value}>{text}</option>)}</select></label>
+    <div className="grid grid-cols-2 gap-2">
+      <label className={label}>Từ ngày<input type="date" value={draft.startDate} onChange={(event) => onChange({ startDate: event.target.value, error: undefined })} className={controlClass} /></label>
+      <label className={label}>Buổi<select value={draft.startPeriod} onChange={(event) => onChange({ startPeriod: event.target.value as LeaveDraft["startPeriod"] })} className={controlClass}>{PERIOD_LABELS.map(([value, text]) => <option key={value} value={value}>{text}</option>)}</select></label>
+      <label className={label}>Đến ngày<input type="date" value={draft.endDate} min={draft.startDate} onChange={(event) => onChange({ endDate: event.target.value, error: undefined })} className={controlClass} /></label>
+      <label className={label}>Buổi<select value={draft.endPeriod} onChange={(event) => onChange({ endPeriod: event.target.value as LeaveDraft["endPeriod"] })} className={controlClass}>{PERIOD_LABELS.map(([value, text]) => <option key={value} value={value}>{text}</option>)}</select></label>
+    </div>
+    <label className={label}>Lý do<textarea value={draft.reason} maxLength={1000} onChange={(event) => onChange({ reason: event.target.value, error: undefined })} className={`${controlClass} min-h-14`} /></label>
+  </CardShell>;
+}
 
 function TaskReportCard({ report, onChange, onDownload }: { report: ReportState; onChange: (patch: Partial<ReportState>) => void; onDownload: () => void }) {
   const locked = report.status === "sending";

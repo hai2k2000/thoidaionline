@@ -37,7 +37,7 @@ export function assistantScope(roleCode) {
 }
 
 /** Công cụ được dùng ở chế độ cá nhân (nhân viên dùng thử). */
-export const AI_ASSISTANT_SELF_TOOLS = Object.freeze(["xuat_bao_cao_cong_viec", "bao_viec_phat_sinh", "xem_cong_viec", "chi_tiet_cong_viec", "tra_cham_cong", "tra_nghi_phep", "tra_co_so_du_lieu", "mo_trang"]);
+export const AI_ASSISTANT_SELF_TOOLS = Object.freeze(["bao_tien_do", "xin_nghi", "xuat_bao_cao_cong_viec", "bao_viec_phat_sinh", "xem_cong_viec", "chi_tiet_cong_viec", "tra_cham_cong", "tra_nghi_phep", "tra_co_so_du_lieu", "mo_trang"]);
 /** Trang nhân viên được nhờ mở (không có trang chỉ dành cho lãnh đạo). */
 export const AI_ASSISTANT_SELF_PAGES = Object.freeze(["bao_viec_phat_sinh", "tong_quan", "danh_sach_cong_viec", "bao_cao_cong_viec", "cham_cong", "lich_lam_viec", "lich_truc", "lam_viec_online", "thong_bao", "co_so_du_lieu", "chi_tiet_cong_viec", "chi_tiet_ho_so"]);
 
@@ -322,4 +322,37 @@ export function normalizeTaskReportDraft(input) {
     .filter((item) => item.content);
   const personId = typeof source.personId === "string" && UUID.test(source.personId) ? source.personId : null;
   return { ok: true, draft: { period, planPeriod, tasks, plan, personId } };
+}
+
+const PROGRESS_STATES = Object.freeze({ dang_lam: "in_progress", vuong_mac: "blocked", dang_cho: "waiting", sap_xong: "nearly_done" });
+
+/** Phiếu nháp báo tiến độ một việc; người dùng bấm Gửi mới gọi /api/tasks/[id]/progress-reports. */
+export function validateProgressDraft(input, today) {
+  const taskId = typeof input?.cong_viec_id === "string" && UUID.test(input.cong_viec_id) ? input.cong_viec_id.toLowerCase() : null;
+  if (!taskId) return { ok: false, error: "Thiếu mã công việc (tra bằng xem_cong_viec)." };
+  const reportStatus = PROGRESS_STATES[input?.tinh_trang] ?? "in_progress";
+  const progressText = clip(input?.noi_dung, 10000);
+  const blockers = clip(input?.vuong_mac, 10000);
+  const reportedOn = isoDay(input?.ngay) ? input.ngay : today;
+  if (reportedOn > today) return { ok: false, error: "Ngày báo cáo không được sau hôm nay." };
+  if (!progressText) return { ok: false, error: "Thiếu nội dung tiến độ." };
+  if (reportStatus === "blocked" && !blockers) return { ok: false, error: "Tình trạng vướng mắc cần ghi rõ vướng mắc." };
+  return { ok: true, draft: { taskId, taskTitle: clip(input?.ten_viec, 500), reportedOn, reportStatus, progressText, blockers } };
+}
+
+const LEAVE_TYPES = Object.freeze({ phep_nam: "annual", om: "sick", khong_luong: "unpaid", viec_rieng: "personal", cong_tac: "business" });
+const LEAVE_PERIODS = Object.freeze({ ca_ngay: "full", sang: "morning", chieu: "afternoon" });
+
+/** Đơn nháp xin nghỉ/công tác; người dùng bấm Gửi đơn mới gọi /api/leave-requests. */
+export function validateLeaveDraft(input) {
+  const startDate = isoDay(input?.tu_ngay) ? input.tu_ngay : null;
+  const endDate = isoDay(input?.den_ngay) ? input.den_ngay : startDate;
+  if (!startDate || !endDate || endDate < startDate) return { ok: false, error: "Ngày nghỉ không hợp lệ (YYYY-MM-DD, từ ≤ đến)." };
+  const leaveType = LEAVE_TYPES[input?.loai] ?? null;
+  if (!leaveType) return { ok: false, error: "Loại đơn phải là phep_nam, om, khong_luong, viec_rieng hoặc cong_tac." };
+  const startPeriod = LEAVE_PERIODS[input?.buoi_bat_dau] ?? "full";
+  const endPeriod = LEAVE_PERIODS[input?.buoi_ket_thuc] ?? (startDate === endDate ? startPeriod : "full");
+  const reason = clip(input?.ly_do, 1000);
+  if (reason.length < 3) return { ok: false, error: "Cần lý do (ít nhất 3 ký tự)." };
+  return { ok: true, draft: { startDate, endDate, startPeriod, endPeriod, leaveType, reason } };
 }

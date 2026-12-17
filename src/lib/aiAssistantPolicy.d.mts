@@ -63,3 +63,8 @@ export type TaskReportDraft = {
   personId: string | null;
 };
 export declare function normalizeTaskReportDraft(input: unknown): { ok: true; draft: TaskReportDraft } | { ok: false; error: string };
+
+export type ProgressDraft = { taskId: string; taskTitle: string; reportedOn: string; reportStatus: "in_progress" | "blocked" | "waiting" | "nearly_done"; progressText: string; blockers: string };
+export declare function validateProgressDraft(input: unknown, today: string): { ok: true; draft: ProgressDraft } | { ok: false; error: string };
+export type LeaveDraft = { startDate: string; endDate: string; startPeriod: "full" | "morning" | "afternoon"; endPeriod: "full" | "morning" | "afternoon"; leaveType: "annual" | "sick" | "unpaid" | "personal" | "business"; reason: string };
+export declare function validateLeaveDraft(input: unknown): { ok: true; draft: LeaveDraft } | { ok: false; error: string };
