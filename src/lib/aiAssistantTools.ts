@@ -13,6 +13,9 @@ import {
   isDateString,
   OPEN_TASK_STATUSES,
   validateTaskDraft,
+  buildAssistantNavigation,
+  AI_ASSISTANT_PAGES,
+  type AssistantNavigation,
   type TaskDraft,
 } from "@/lib/aiAssistantPolicy.mjs";
 
@@ -25,6 +28,8 @@ export type AssistantToolContext = {
   modules: readonly string[];
   today: string;
   drafts: TaskDraft[];
+  /** Trang cần mở trên màn hình chính sau lượt trả lời (lần gọi mo_trang cuối cùng). */
+  navigation?: AssistantNavigation;
   options?: Options;
 };
 
@@ -149,6 +154,26 @@ export const assistantTools: Anthropic.Beta.BetaTool[] = [
   },
 ];
 
+const navigationTools: Anthropic.Beta.BetaTool[] = [
+  {
+    name: "mo_trang",
+    description: "Mở một trang của phần mềm trên màn hình chính cho người dùng xem (ví dụ danh sách công việc trễ hạn của một phòng, lịch trực, cơ sở dữ liệu lọc theo từ khoá). Dùng khi người dùng bảo mở, vào, xem, hiện trang/danh sách, hoặc khi kết quả quá dài để đọc trong khung chat. Bộ lọc chỉ áp dụng cho danh_sach_cong_viec và co_so_du_lieu. Trang chi tiết cần id lấy từ công cụ khác. Trả lời ngắn rằng đã mở trang gì.",
+    input_schema: object({
+      trang: { type: "string", enum: Object.keys(AI_ASSISTANT_PAGES) },
+      id: { ...uuid, description: "Bắt buộc với chi_tiet_cong_viec / chi_tiet_ho_so." },
+      tu_khoa: { type: "string" },
+      phong_ban_id: uuid,
+      nhan_su_id: { ...uuid, description: "Người thực hiện (danh sách công việc)." },
+      trang_thai: { type: "string", description: "Công việc: chua_xong, hoan_thanh, bi_tra_lai. Cơ sở dữ liệu: draft, pending_review, approved, archived." },
+      han: { type: "string", enum: ["tre_han", "sap_den_han", "dung_han", "khong_han"] },
+      cho_duyet: { type: "boolean", description: "true để mở hàng việc chờ duyệt hoàn thành." },
+      tu: date,
+      den: date,
+      mo_ta: { type: "string", description: "Tên ngắn của màn hình sẽ mở, ví dụ: Việc trễ hạn của Phòng Tổng hợp." },
+    }, ["trang"]),
+  },
+];
+
 const databaseTools: Anthropic.Beta.BetaTool[] = [
   {
     name: "tra_co_so_du_lieu",
@@ -191,6 +216,7 @@ const assetTools: Anthropic.Beta.BetaTool[] = [
 export function toolsForModules(modules: readonly string[]) {
   return [
     ...assistantTools,
+    ...navigationTools,
     ...databaseTools,
     ...(modules.includes("documents") ? documentTools : []),
     ...(modules.includes("assets") ? assetTools : []),
@@ -719,6 +745,12 @@ export async function runAssistantTool(name: string, rawInput: unknown, context:
         return await taskDetail(input);
       case "tong_hop_danh_gia":
         return await evaluationSummary(input, context);
+      case "mo_trang": {
+        const result = buildAssistantNavigation(input);
+        if (!result.ok) return failure(result.error);
+        context.navigation = { href: result.href, label: result.label };
+        return json({ ket_qua: `Màn hình chính sẽ mở: ${result.label}.`, duong_dan: result.href });
+      }
       case "tra_co_so_du_lieu":
         return await databaseRecords(input, context);
       case "tra_tai_lieu":

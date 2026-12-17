@@ -53,6 +53,78 @@ export function assistantGreeting(address, now = new Date()) {
   return `${period}, ${address}`;
 }
 
+/** Các trang Trợ lý AI được phép mở trên màn hình chính (chỉ đường dẫn nội bộ). */
+export const AI_ASSISTANT_PAGES = Object.freeze({
+  tong_quan: { path: "/", label: "Bàn làm việc" },
+  danh_sach_cong_viec: { path: "/tasks", label: "Danh sách công việc" },
+  giao_viec: { path: "/tasks/assign", label: "Giao việc" },
+  du_an: { path: "/projects", label: "Dự án" },
+  bao_cao_cong_viec: { path: "/reports/work", label: "Báo cáo công việc" },
+  bao_cao_tuan: { path: "/reports/weekly", label: "Báo cáo tuần" },
+  ke_hoach_phong: { path: "/planning/department", label: "Kế hoạch phòng ban" },
+  danh_gia: { path: "/evaluations", label: "Đánh giá nhân viên" },
+  tong_hop_danh_gia: { path: "/evaluation-summary", label: "Bảng đánh giá toàn cơ quan" },
+  cham_cong: { path: "/attendance", label: "Chấm công" },
+  lich_lam_viec: { path: "/work-schedule", label: "Lịch làm việc" },
+  lich_lanh_dao: { path: "/work-schedule/leadership", label: "Lịch công tác lãnh đạo" },
+  lich_truc: { path: "/duty-schedule", label: "Lịch trực" },
+  lam_viec_online: { path: "/online-work", label: "Làm việc online" },
+  thong_bao: { path: "/announcements", label: "Thông báo" },
+  nhan_su: { path: "/hr-profiles", label: "Hồ sơ nhân sự" },
+  tai_san: { path: "/assets", label: "Tài sản" },
+  tai_lieu: { path: "/documents", label: "Sổ tài liệu" },
+  co_so_du_lieu: { path: "/database/records", label: "Cơ sở dữ liệu" },
+  thu_vien: { path: "/library", label: "Thư viện" },
+  chi_tiet_cong_viec: { path: "/tasks/:id", label: "Chi tiết công việc" },
+  chi_tiet_ho_so: { path: "/database/records/:id", label: "Chi tiết hồ sơ" },
+});
+
+const NAV_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const TASK_DEADLINES = { tre_han: "overdue", sap_den_han: "due_soon", dung_han: "on_time", khong_han: "no_deadline" };
+const TASK_STATES = { chua_xong: "unfinished", hoan_thanh: "completed", bi_tra_lai: "returned" };
+const RECORD_STATUSES = ["draft", "pending_review", "approved", "archived"];
+
+/**
+ * Dựng đường dẫn nội bộ cho công cụ mo_trang. Chỉ trang trong AI_ASSISTANT_PAGES,
+ * bộ lọc hợp lệ; trang tự kiểm tra quyền khi mở.
+ */
+export function buildAssistantNavigation(input) {
+  const key = String(input?.trang ?? "");
+  const page = Object.prototype.hasOwnProperty.call(AI_ASSISTANT_PAGES, key) ? AI_ASSISTANT_PAGES[key] : null;
+  if (!page) return { ok: false, error: "Không có trang này." };
+  let path = page.path;
+  if (path.includes(":id")) {
+    const id = String(input?.id ?? "");
+    if (!NAV_UUID.test(id)) return { ok: false, error: "Thiếu mã (id) hợp lệ của công việc/hồ sơ." };
+    path = path.replace(":id", id);
+  }
+  const params = new URLSearchParams();
+  const text = (value) => (typeof value === "string" && value.trim() ? value.trim().slice(0, 200) : null);
+  const uuid = (value) => (typeof value === "string" && NAV_UUID.test(value) ? value : null);
+  const day = (value) => (isDateString(value) ? value : null);
+  if (key === "danh_sach_cong_viec") {
+    if (text(input.tu_khoa)) params.set("q", text(input.tu_khoa));
+    if (uuid(input.phong_ban_id)) params.set("department", input.phong_ban_id);
+    if (uuid(input.nhan_su_id)) params.set("personId", input.nhan_su_id);
+    if (TASK_STATES[input.trang_thai]) params.set("state", TASK_STATES[input.trang_thai]);
+    if (TASK_DEADLINES[input.han]) params.set("deadline", TASK_DEADLINES[input.han]);
+    if (input.cho_duyet === true) params.set("approvalQueue", "completion");
+    if (day(input.tu)) params.set("from", input.tu);
+    if (day(input.den)) params.set("to", input.den);
+  } else if (key === "co_so_du_lieu") {
+    if (text(input.tu_khoa)) params.set("q", text(input.tu_khoa));
+    if (RECORD_STATUSES.includes(input.trang_thai)) params.set("status", input.trang_thai);
+  }
+  const query = params.toString();
+  const label = text(input?.mo_ta) ?? page.label;
+  return { ok: true, href: query ? `${path}?${query}` : path, label };
+}
+
+/** Chỉ chấp nhận đường dẫn nội bộ an toàn khi trình duyệt tự chuyển trang. */
+export function isSafeAssistantHref(href) {
+  return typeof href === "string" && href.startsWith("/") && !href.startsWith("//") && !href.includes("\\") && !/^\/[a-z]+:/i.test(href);
+}
+
 export function vietnamToday(now = new Date()) {
   return new Intl.DateTimeFormat("en-CA", {
     timeZone: AI_ASSISTANT_TIME_ZONE,
