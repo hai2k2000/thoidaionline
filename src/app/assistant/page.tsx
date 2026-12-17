@@ -8,7 +8,7 @@ import { loadAssistantAddress } from "@/lib/aiAssistantAddress";
 export default async function AssistantPage() {
   const user = await getSessionUser();
   if (!user) redirect("/login");
-  if (!userCanUseAiAssistant(user)) redirect("/tasks");
+  if (!await userCanUseAiAssistant(user)) redirect("/tasks");
   const address = await loadAssistantAddress(user.id, user.full_name);
   return <AiAssistantShell userLabel={user.full_name} address={address} isAdmin={user.role_code === "admin"} scope={assistantScope(user.role_code)} />;
 }

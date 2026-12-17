@@ -9,7 +9,7 @@ import { userCanUseAiAssistant } from "@/lib/aiAssistantAccess";
 export async function GET() {
   const user = await getSessionUser();
   if (!user) return apiError("unauthenticated", 401);
-  if (!userCanUseAiAssistant(user)) return apiError("forbidden", 403);
+  if (!await userCanUseAiAssistant(user)) return apiError("forbidden", 403);
   const scope = assistantScope(user.role_code);
   const [address, briefing] = await Promise.all([
     loadAssistantAddress(user.id, user.full_name),

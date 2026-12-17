@@ -188,6 +188,33 @@ export function normalizeHistory(raw) {
   return turns;
 }
 
+/** Most messages kept in the saved chat history. */
+export const AI_ASSISTANT_STORED_MESSAGES = 40;
+const STORED_CHAT_MAX_BYTES = 400_000;
+
+/**
+ * Validates a chat history the browser wants to save on the server. Keeps the
+ * last 40 messages, each with an id, a role and text; draft cards ride along
+ * as data. Drafts still "sending" go back to "draft". Returns null if invalid.
+ */
+export function normalizeStoredChat(raw) {
+  if (!Array.isArray(raw)) return null;
+  const out = [];
+  for (const item of raw.slice(-AI_ASSISTANT_STORED_MESSAGES)) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return null;
+    if (item.role !== "user" && item.role !== "assistant") return null;
+    if (typeof item.id !== "string" || typeof item.text !== "string") return null;
+    const message = { ...item, id: item.id.slice(0, 80), text: item.text.slice(0, 20_000) };
+    for (const field of ["drafts", "quickReports", "taskReports", "progressReports", "leaveRequests"]) {
+      if (message[field] === undefined) continue;
+      if (!Array.isArray(message[field])) return null;
+      message[field] = message[field].slice(0, 20).map((draft) => draft && typeof draft === "object" && draft.status === "sending" ? { ...draft, status: "draft" } : draft);
+    }
+    out.push(message);
+  }
+  return JSON.stringify(out).length > STORED_CHAT_MAX_BYTES ? null : out;
+}
+
 /** Open = still needs work. */
 export const OPEN_TASK_STATUSES = Object.freeze(["new", "in_progress", "blocked", "waiting", "pending_review"]);
 

@@ -2,18 +2,61 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type React from "react";
 import { AiAssistantChat } from "@/components/AiAssistantShell";
 import { useAuth } from "@/lib/auth";
 import { showAiAssistantDock } from "@/lib/aiAssistantPolicy.mjs";
 
 const OPEN_KEY = "td-ai-assistant-dock-open";
-const PANEL_CLASS = "td-ai-panel-open";
-const WIDTH_KEY = "td-ai-assistant-panel-width";
+const LAYOUT_KEY = "td-ai-assistant-layout-v1";
+const LEGACY_WIDTH_KEY = "td-ai-assistant-panel-width";
 const NARROW = 400;
 const WIDE = 720;
-const clampWidth = (value: number) => Math.round(Math.min(Math.max(value, 340), Math.max(400, window.innerWidth * 0.7)));
+const BUBBLE = 56;
+const SNAP = 40;
+const MOBILE_NAV_GAP = 88;
+const DESKTOP_QUERY = "(min-width: 1024px)";
+
+type Mode = "right" | "left" | "bottom" | "float";
+type Layout = { mode: Mode; width: number; height: number; bottomHeight: number; x: number; y: number; bubbleX: number | null; bubbleY: number | null };
+const DEFAULT_LAYOUT: Layout = { mode: "right", width: NARROW, height: 560, bottomHeight: 320, x: 0, y: 0, bubbleX: null, bubbleY: null };
+const DOCK_CLASSES = { right: "td-ai-dock-right", left: "td-ai-dock-left", bottom: "td-ai-dock-bottom" } as const;
+const clamp = (value: number, min: number, max: number) => Math.round(Math.min(Math.max(value, min), Math.max(min, max)));
+const clampWidth = (value: number) => clamp(value, 340, window.innerWidth * 0.7);
+const clampHeight = (value: number) => clamp(value, 240, window.innerHeight * 0.75);
+
+function readLayout(): Layout {
+  try {
+    const raw = JSON.parse(window.localStorage.getItem(LAYOUT_KEY) ?? "null") as Partial<Layout> | null;
+    const legacyWidth = Number(window.localStorage.getItem(LEGACY_WIDTH_KEY)) || NARROW;
+    const layout = { ...DEFAULT_LAYOUT, width: legacyWidth, ...(raw && typeof raw === "object" ? raw : {}) };
+    if (!["right", "left", "bottom", "float"].includes(layout.mode)) layout.mode = "right";
+    return layout;
+  } catch {
+    return DEFAULT_LAYOUT;
+  }
+}
+
+/** Keeps the floating panel and the bubble inside the window (and above the phone's bottom bar). */
+function fitFloat(layout: Layout): Layout {
+  const width = Math.min(layout.width, window.innerWidth - 16);
+  const height = Math.min(Math.max(layout.height, 320), window.innerHeight - 16);
+  return { ...layout, width, height, x: clamp(layout.x, 8, window.innerWidth - width - 8), y: clamp(layout.y, 8, window.innerHeight - height - 8) };
+}
+function bubbleSpot(layout: Layout, desktop: boolean) {
+  const bottomGap = desktop ? 20 : MOBILE_NAV_GAP;
+  const x = layout.bubbleX ?? window.innerWidth - BUBBLE - 20;
+  const y = layout.bubbleY ?? window.innerHeight - BUBBLE - bottomGap;
+  return { x: clamp(x, 8, window.innerWidth - BUBBLE - 8), y: clamp(y, 8, window.innerHeight - BUBBLE - bottomGap) };
+}
+/** Which edge a floating panel dropped at (x, y) should stick to, if any. */
+function snapTarget(pointerX: number, pointerY: number): Exclude<Mode, "float"> | null {
+  if (pointerX <= SNAP) return "left";
+  if (pointerX >= window.innerWidth - SNAP) return "right";
+  if (pointerY >= window.innerHeight - SNAP) return "bottom";
+  return null;
+}
 
 type Briefing = {
   today: string;
@@ -40,7 +83,10 @@ const QUICK_ASKS = [
   "Tìm hợp đồng mới nhất trong cơ sở dữ liệu",
 ];
 
-/** Thanh Trợ lý AI bên phải cho Tổng biên tập: tự mở mỗi phiên, trang co lại nhường chỗ, có bản tin đầu phiên. */
+/**
+ * Trợ lý AI nổi: thu gọn thành biểu tượng kéo đi khắp màn hình; khi mở, khung chat
+ * gắn vào cạnh phải, trái, dưới hoặc thả nổi và kéo tự do. Vị trí được nhớ trên máy.
+ */
 export default function AiAssistantDock() {
   const { user } = useAuth();
   const pathname = usePathname();
@@ -49,16 +95,27 @@ export default function AiAssistantDock() {
   const [address, setAddress] = useState("anh/chị");
   const [greeting, setGreeting] = useState("");
   const [briefing, setBriefing] = useState<Briefing | null>(null);
-  const [width, setWidth] = useState(NARROW);
   const [scope, setScope] = useState<"leader" | "self">("leader");
+  const [layout, setLayout] = useState<Layout>(DEFAULT_LAYOUT);
+  const [desktop, setDesktop] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [snapHint, setSnapHint] = useState<Exclude<Mode, "float"> | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const bubbleRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!visible) return;
     const stored = window.sessionStorage.getItem(OPEN_KEY);
     // eslint-disable-next-line react-hooks/set-state-in-effect -- restore panel state; first page of a session opens it.
     setOpen(stored === null ? true : stored === "1");
-    const savedWidth = Number(window.localStorage.getItem(WIDTH_KEY));
-    if (savedWidth) setWidth(clampWidth(savedWidth));
+    setLayout(readLayout());
+    const media = window.matchMedia(DESKTOP_QUERY);
+    const syncMedia = () => setDesktop(media.matches);
+    syncMedia();
+    setReady(true);
+    media.addEventListener("change", syncMedia);
+    const refit = () => setLayout((current) => ({ ...current }));
+    window.addEventListener("resize", refit);
     const controller = new AbortController();
     fetch("/api/assistant/briefing", { signal: controller.signal })
       .then((response) => (response.ok ? response.json() : null))
@@ -69,45 +126,100 @@ export default function AiAssistantDock() {
         if (data?.briefing) setBriefing(data.briefing);
       })
       .catch(() => undefined);
-    return () => controller.abort();
+    return () => { controller.abort(); media.removeEventListener("change", syncMedia); window.removeEventListener("resize", refit); };
   }, [visible]);
 
+  // A docked panel makes room on the page; a floating one sits on top.
   useEffect(() => {
     const root = document.documentElement;
-    if (visible && open) root.classList.add(PANEL_CLASS);
-    else root.classList.remove(PANEL_CLASS);
-    root.style.setProperty("--td-ai-panel-width", `${width}px`);
-    return () => root.classList.remove(PANEL_CLASS);
-  }, [visible, open, width]);
+    const classes = Object.values(DOCK_CLASSES);
+    root.classList.remove(...classes);
+    if (visible && open && desktop && layout.mode !== "float") root.classList.add(DOCK_CLASSES[layout.mode]);
+    root.style.setProperty("--td-ai-panel-width", `${layout.width}px`);
+    root.style.setProperty("--td-ai-panel-height", `${layout.bottomHeight}px`);
+    return () => root.classList.remove(...classes);
+  }, [visible, open, desktop, layout.mode, layout.width, layout.bottomHeight]);
 
-  const saveWidth = (next: number) => {
-    const value = clampWidth(next);
-    setWidth(value);
-    try { window.localStorage.setItem(WIDTH_KEY, String(value)); } catch { /* ignore */ }
+  const saveLayout = (update: (current: Layout) => Layout) => {
+    setLayout((current) => {
+      const next = update(current);
+      try { window.localStorage.setItem(LAYOUT_KEY, JSON.stringify(next)); } catch { /* ignore */ }
+      return next;
+    });
   };
 
-  const startResize = (event: React.PointerEvent<HTMLDivElement>) => {
+  /** Pointer drag helper: calls onMove with the pointer position, onEnd when released. */
+  const track = (event: React.PointerEvent, onMove: (x: number, y: number) => void, onEnd?: (x: number, y: number, moved: boolean) => void) => {
     event.preventDefault();
-    const move = (moveEvent: PointerEvent) => saveWidth(window.innerWidth - moveEvent.clientX);
-    const stop = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", stop); document.body.style.userSelect = ""; };
+    const startX = event.clientX;
+    const startY = event.clientY;
+    let moved = false;
+    const move = (moveEvent: PointerEvent) => {
+      if (!moved && Math.hypot(moveEvent.clientX - startX, moveEvent.clientY - startY) < 5) return;
+      if (!moved) { moved = true; setDragging(true); }
+      onMove(moveEvent.clientX, moveEvent.clientY);
+    };
+    const stop = (upEvent: PointerEvent) => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", stop);
+      window.removeEventListener("pointercancel", stop);
+      document.body.style.userSelect = "";
+      setDragging(false);
+      onEnd?.(upEvent.clientX, upEvent.clientY, moved);
+    };
     document.body.style.userSelect = "none";
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", stop);
+    window.addEventListener("pointercancel", stop);
   };
 
-  if (!visible) return null;
+  if (!visible || !ready) return null;
 
   const toggle = (next: boolean) => {
     setOpen(next);
     try { window.sessionStorage.setItem(OPEN_KEY, next ? "1" : "0"); } catch { /* ignore */ }
+    if (!next) window.setTimeout(() => bubbleRef.current?.focus(), 0);
   };
+  const setMode = (mode: Mode) => saveLayout((current) => mode === "float"
+    ? fitFloat({ ...current, mode, width: Math.min(current.width, 480), height: current.height, x: current.mode === "float" ? current.x : window.innerWidth - Math.min(current.width, 480) - 40, y: current.mode === "float" ? current.y : 80 })
+    : { ...current, mode });
 
   if (!open) {
-    return <button type="button" onClick={() => toggle(true)} aria-label="Mở Trợ lý AI" className="group fixed bottom-5 right-5 z-50 flex items-center gap-2 rounded-full bg-gradient-to-r from-orange-600 to-rose-600 py-2 pl-2 pr-4 text-sm font-semibold text-white shadow-xl shadow-orange-900/20 transition hover:-translate-y-0.5 hover:shadow-2xl print:hidden">
-      <span aria-hidden="true" className="relative flex h-9 w-9 items-center justify-center rounded-full bg-white/20 text-base">
-        <span className="absolute inset-0 animate-ping rounded-full bg-white/25" />✦
-      </span>
-      Hỏi Trợ lý AI
+    const spot = bubbleSpot(layout, desktop);
+    const moveBubble = (dx: number, dy: number) => saveLayout((current) => {
+      const from = bubbleSpot(current, desktop);
+      return { ...current, bubbleX: from.x + dx, bubbleY: from.y + dy };
+    });
+    return <button
+      ref={bubbleRef}
+      type="button"
+      aria-label="Mở Trợ lý AI (kéo để di chuyển, phím mũi tên để dời chỗ)"
+      title="Trợ lý AI: bấm để mở, kéo để di chuyển"
+      style={{ left: spot.x, top: spot.y, width: BUBBLE, height: BUBBLE, touchAction: "none" }}
+      onPointerDown={(event) => {
+        const offsetX = event.clientX - spot.x;
+        const offsetY = event.clientY - spot.y;
+        track(event, (x, y) => saveLayout((current) => ({ ...current, bubbleX: x - offsetX, bubbleY: y - offsetY })), (_x, _y, moved) => {
+          if (!moved) { toggle(true); return; }
+          // Stick to the nearer side edge so the icon stays out of the way.
+          saveLayout((current) => {
+            const at = bubbleSpot(current, desktop);
+            return { ...current, bubbleX: at.x + BUBBLE / 2 < window.innerWidth / 2 ? 12 : window.innerWidth - BUBBLE - 12, bubbleY: at.y };
+          });
+        });
+      }}
+      onClick={(event) => { if (event.detail === 0) toggle(true); }}
+      onKeyDown={(event) => {
+        const step = event.shiftKey ? 80 : 20;
+        const moves: Record<string, [number, number]> = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
+        const delta = moves[event.key];
+        if (delta) { event.preventDefault(); moveBubble(delta[0], delta[1]); }
+      }}
+      className={`group fixed z-[80] flex items-center justify-center rounded-full bg-gradient-to-br from-orange-600 to-rose-600 text-white shadow-xl shadow-orange-900/25 ring-4 ring-white/70 transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-orange-300 print:hidden ${dragging ? "cursor-grabbing scale-105" : "cursor-grab"}`}
+    >
+      <span aria-hidden="true" className="absolute inset-0 animate-ping rounded-full bg-orange-400/30 motion-reduce:hidden" />
+      <span aria-hidden="true" className="relative text-2xl leading-none">✦</span>
+      {briefing && briefing.overdue + briefing.dueToday > 0 ? <span aria-hidden="true" className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-red-600 px-1 text-[11px] font-bold ring-2 ring-white">{briefing.overdue + briefing.dueToday}</span> : null}
     </button>;
   }
 
@@ -137,24 +249,90 @@ export default function AiAssistantDock() {
     </div>
   </div>;
 
-  const wide = width >= (NARROW + WIDE) / 2;
-  return <aside aria-label="Trợ lý AI" style={{ "--td-ai-panel-width": `${width}px` } as React.CSSProperties} className="fixed inset-0 z-50 flex flex-col border-orange-100 bg-white text-slate-900 shadow-2xl lg:inset-y-0 lg:left-auto lg:right-0 lg:w-[var(--td-ai-panel-width)] lg:border-l print:hidden">
-    <div role="separator" aria-orientation="vertical" aria-label="Kéo để đổi độ rộng Trợ lý AI" onPointerDown={startResize} onDoubleClick={() => saveWidth(wide ? NARROW : WIDE)} className="absolute inset-y-0 -left-1 hidden w-2 cursor-col-resize lg:block hover:bg-orange-200/60" />
-    <header className="flex items-center justify-between gap-2 border-b border-slate-100 px-4 py-3">
-      <div className="flex items-center gap-2.5">
-        <span aria-hidden="true" className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-orange-600 to-rose-600 text-white shadow-sm">✦</span>
-        <div><p className="text-sm font-bold">Trợ lý AI</p><p className="flex items-center gap-1 text-xs text-slate-500"><span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />Sẵn sàng</p></div>
+  const mode = desktop ? layout.mode : "right";
+  const floating = desktop && mode === "float";
+  const fitted = floating ? fitFloat(layout) : layout;
+  const wide = layout.width >= (NARROW + WIDE) / 2;
+  const panelStyle: React.CSSProperties = !desktop ? {}
+    : mode === "right" ? { top: 0, bottom: 0, right: 0, width: layout.width }
+    : mode === "left" ? { top: 0, bottom: 0, left: 0, width: layout.width }
+    : mode === "bottom" ? { left: 0, right: 0, bottom: 0, height: Math.min(layout.bottomHeight, window.innerHeight * 0.75) }
+    : { left: fitted.x, top: fitted.y, width: fitted.width, height: fitted.height };
+  const panelClass = !desktop ? "inset-0"
+    : mode === "right" ? "border-l"
+    : mode === "left" ? "border-r"
+    : mode === "bottom" ? "border-t"
+    : "rounded-2xl border ring-1 ring-black/5";
+
+  // Drag the header: a floating panel moves; a docked one comes loose and follows the pointer.
+  const startMove = (event: React.PointerEvent<HTMLElement>) => {
+    if (!desktop || event.button !== 0 || (event.target as HTMLElement).closest("button,a")) return;
+    const rect = event.currentTarget.parentElement?.getBoundingClientRect();
+    if (!rect) return;
+    const floatWidth = floating ? fitted.width : Math.min(layout.width, 480);
+    const offsetX = floating ? event.clientX - rect.left : Math.min(event.clientX - rect.left, floatWidth - 60);
+    const offsetY = event.clientY - rect.top;
+    track(event, (x, y) => {
+      setSnapHint(snapTarget(x, y));
+      saveLayout((current) => fitFloat({ ...current, mode: "float", width: floatWidth, height: current.height, x: x - offsetX, y: y - offsetY }));
+    }, (x, y, moved) => {
+      setSnapHint(null);
+      if (!moved) return;
+      const edge = snapTarget(x, y);
+      if (edge) saveLayout((current) => ({ ...current, mode: edge }));
+    });
+  };
+  const resize = (event: React.PointerEvent<HTMLElement>) => {
+    if (mode === "right") track(event, (x) => saveLayout((current) => ({ ...current, width: clampWidth(window.innerWidth - x) })));
+    else if (mode === "left") track(event, (x) => saveLayout((current) => ({ ...current, width: clampWidth(x) })));
+    else if (mode === "bottom") track(event, (_x, y) => saveLayout((current) => ({ ...current, bottomHeight: clampHeight(window.innerHeight - y) })));
+    else track(event, (x, y) => saveLayout((current) => fitFloat({ ...current, width: clamp(x - current.x, 340, window.innerWidth - current.x - 8), height: clamp(y - current.y, 320, window.innerHeight - current.y - 8) })));
+  };
+  const resizeByKey = (event: React.KeyboardEvent) => {
+    const step = event.shiftKey ? 80 : 20;
+    const grow = { right: { ArrowLeft: step, ArrowRight: -step }, left: { ArrowRight: step, ArrowLeft: -step }, bottom: { ArrowUp: step, ArrowDown: -step }, float: { ArrowRight: step, ArrowLeft: -step } }[mode] as Record<string, number>;
+    const delta = grow[event.key];
+    if (!delta) return;
+    event.preventDefault();
+    saveLayout((current) => mode === "bottom" ? { ...current, bottomHeight: clampHeight(current.bottomHeight + delta) } : { ...current, width: clampWidth(current.width + delta) });
+  };
+  const separatorClass = mode === "right" ? "inset-y-0 -left-1 w-2 cursor-col-resize"
+    : mode === "left" ? "inset-y-0 -right-1 w-2 cursor-col-resize"
+    : mode === "bottom" ? "inset-x-0 -top-1 h-2 cursor-row-resize"
+    : "bottom-0 right-0 h-4 w-4 cursor-nwse-resize rounded-br-2xl";
+
+  return <>
+    {snapHint ? <div aria-hidden="true" className={`pointer-events-none fixed z-[79] rounded-xl border-2 border-dashed border-orange-400 bg-orange-100/40 ${snapHint === "right" ? "inset-y-2 right-2 w-[360px]" : snapHint === "left" ? "inset-y-2 left-2 w-[360px]" : "inset-x-2 bottom-2 h-[280px]"}`} /> : null}
+    <aside aria-label="Trợ lý AI" style={panelStyle} className={`fixed z-[80] flex flex-col overflow-hidden border-orange-100 bg-white text-slate-900 shadow-2xl print:hidden ${panelClass} ${dragging ? "select-none" : ""}`}>
+      {desktop ? <div role="separator" tabIndex={0} aria-orientation={mode === "bottom" ? "horizontal" : "vertical"} aria-label="Kéo hoặc dùng phím mũi tên để đổi kích thước Trợ lý AI" onPointerDown={resize} onKeyDown={resizeByKey} onDoubleClick={() => mode !== "bottom" && saveLayout((current) => ({ ...current, width: wide ? NARROW : WIDE }))} className={`absolute z-10 hover:bg-orange-200/60 focus-visible:bg-orange-300/60 focus-visible:outline-none ${separatorClass}`} /> : null}
+      <header onPointerDown={startMove} className={`flex items-center justify-between gap-2 border-b border-slate-100 px-3 py-2.5 ${desktop ? "cursor-grab active:cursor-grabbing" : ""}`} title={desktop ? "Kéo thanh này để di chuyển; thả sát cạnh màn hình để gắn vào cạnh" : undefined}>
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-orange-600 to-rose-600 text-white shadow-sm">✦</span>
+          <div className="min-w-0 whitespace-nowrap"><p className="text-sm font-bold">Trợ lý AI</p><p className="flex items-center gap-1 text-xs text-slate-500"><span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />Sẵn sàng</p></div>
+        </div>
+        <div className="flex items-center gap-0.5">
+          {desktop ? <div role="group" aria-label="Vị trí khung chat" className="mr-1 flex items-center rounded-lg bg-slate-100 p-0.5">
+            {(["left", "bottom", "float", "right"] as const).map((item) => <button key={item} type="button" onClick={() => setMode(item)} aria-pressed={mode === item} aria-label={{ left: "Gắn vào cạnh trái", bottom: "Gắn vào cạnh dưới", float: "Thả nổi, kéo tự do", right: "Gắn vào cạnh phải" }[item]} title={{ left: "Gắn cạnh trái", bottom: "Gắn cạnh dưới", float: "Thả nổi", right: "Gắn cạnh phải" }[item]} className={`flex h-7 w-7 items-center justify-center rounded-md ${mode === item ? "bg-white text-orange-700 shadow-sm" : "text-slate-500 hover:text-slate-800"}`}><DockIcon mode={item} /></button>)}
+          </div> : null}
+          <Link href="/assistant" aria-label="Mở Trợ lý AI toàn màn hình" title="Toàn màn hình" className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100"><svg aria-hidden="true" viewBox="0 0 20 20" className="h-4 w-4 fill-none stroke-current" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3h5v5M8 17H3v-5M17 3l-6 6M3 17l6-6" /></svg></Link>
+          <button type="button" onClick={() => toggle(false)} aria-label="Thu gọn Trợ lý AI thành biểu tượng" title="Thu gọn" className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100"><svg aria-hidden="true" viewBox="0 0 20 20" className="h-4 w-4 fill-none stroke-current" strokeWidth="2" strokeLinecap="round"><path d="M5 10h10" /></svg></button>
+        </div>
+      </header>
+      <div className="flex min-h-0 flex-1 flex-col p-3">
+        <AiAssistantChat address={address} compact intro={intro} scope={scope} />
       </div>
-      <div className="flex items-center gap-1">
-        <button type="button" onClick={() => saveWidth(wide ? NARROW : WIDE)} className="hidden whitespace-nowrap rounded-lg px-2 py-1 text-xs font-semibold text-orange-800 hover:bg-orange-50 lg:inline-flex">{wide ? "Thu hẹp" : "Mở rộng"}</button>
-        <Link href="/assistant" className="whitespace-nowrap rounded-lg px-2 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-50">Toàn màn hình</Link>
-        <button type="button" onClick={() => toggle(false)} aria-label="Thu gọn Trợ lý AI" className="flex h-8 w-8 items-center justify-center rounded-lg text-xl leading-none text-slate-500 hover:bg-slate-100">»</button>
-      </div>
-    </header>
-    <div className="flex min-h-0 flex-1 flex-col p-3">
-      <AiAssistantChat address={address} compact intro={intro} scope={scope} />
-    </div>
-  </aside>;
+    </aside>
+  </>;
+}
+
+function DockIcon({ mode }: { mode: Mode }) {
+  return <svg aria-hidden="true" viewBox="0 0 20 20" className="h-4 w-4 fill-none stroke-current" strokeWidth="1.6">
+    <rect x="2.5" y="3.5" width="15" height="13" rx="2" />
+    {mode === "left" ? <rect x="2.5" y="3.5" width="5.5" height="13" rx="1.5" className="fill-current" /> : null}
+    {mode === "right" ? <rect x="12" y="3.5" width="5.5" height="13" rx="1.5" className="fill-current" /> : null}
+    {mode === "bottom" ? <rect x="2.5" y="11" width="15" height="5.5" rx="1.5" className="fill-current" /> : null}
+    {mode === "float" ? <rect x="7" y="7" width="8" height="6.5" rx="1.5" className="fill-current" /> : null}
+  </svg>;
 }
 
 function Stat({ value, label, tone, onClick }: { value: number; label: string; tone: "danger" | "warn" | "calm"; onClick: () => void }) {

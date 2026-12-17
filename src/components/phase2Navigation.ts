@@ -22,7 +22,7 @@ export type Phase2NavigationAccess = {
 
 export type Phase2NavigationItem = {
   id: "projects" | "assign" | "assistant" | "attendance" | "attendance-admin" | "duty-schedule" | "online-work" | "online-work-admin" | "duty-roster" | "tasks" | "assets" | "my-assets" | "asset-status-requests" | "evaluations" | "account" | "users" | "departments"
-    | "department-plan" | "evaluation-summary" | "permissions" | "evaluation-rubrics" | "evaluation-cycles" | "work-schedule" | "work-schedule-leader" | "work-schedule-staff" | "work-schedule-admin" | "work-report" | "weekly-report" | "journalism-tasks" | "journalism-structures" | "journalism-reports" | "journalism-calendar" | "announcements" | "library" | "database";
+    | "department-plan" | "evaluation-summary" | "permissions" | "evaluation-rubrics" | "evaluation-cycles" | "work-schedule" | "work-schedule-leader" | "work-schedule-staff" | "work-schedule-admin" | "work-report" | "weekly-report" | "journalism-tasks" | "journalism-structures" | "journalism-reports" | "journalism-calendar" | "announcements" | "library" | "database" | "ai-assistant-admin";
   href: string;
 };
 
@@ -100,6 +100,7 @@ export function getPhase2Navigation(
       ...(access.roleCode === "admin" && access.canManagePermissions
         ? [
             { id: "permissions", href: "/permissions" } as const,
+            { id: "ai-assistant-admin", href: "/ai-assistant-admin" } as const,
           ]
         : []),
       ...(access.roleCode === "admin" && access.canManageRubrics

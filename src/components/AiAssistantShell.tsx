@@ -71,7 +71,7 @@ export default function AiAssistantShell({ userLabel, address = "anh/chị", isA
   </div>;
 }
 
-/** Khung chat dùng chung cho trang Trợ lý AI và ô trợ lý ở góc màn hình. Lịch sử giữ trong phiên trình duyệt. */
+/** Khung chat dùng chung cho trang Trợ lý AI và ô trợ lý ở góc màn hình. Lịch sử giữ trong phiên trình duyệt và lưu trên máy chủ theo tài khoản. */
 export function AiAssistantChat({ address = "anh/chị", isAdmin = false, compact = false, intro, scope = "leader" }: { address?: string; isAdmin?: boolean; compact?: boolean; intro?: (ask: (text: string) => void) => ReactNode; scope?: "leader" | "self" }) {
   const { notify } = useActionFeedback();
   const router = useRouter();
@@ -94,19 +94,45 @@ export function AiAssistantChat({ address = "anh/chị", isAdmin = false, compac
     return () => controller.abort();
   }, [isAdmin]);
 
+  const savedRef = useRef<string>("");
   useEffect(() => {
     setRestored(false);
     if (!key) { setMessages([]); return; }
-    setMessages(loadStoredMessages(key));
-    setRestored(true);
+    const local = loadStoredMessages(key);
+    let cancelled = false;
+    if (local.length) {
+      setMessages(local);
+      setRestored(true);
+    } else {
+      // Nothing in this tab yet: pick up the chat saved on the server (another device or an earlier login).
+      fetch("/api/assistant/history", { cache: "no-store" })
+        .then((response) => (response.ok ? response.json() : null))
+        .then((data: { messages?: ChatMessage[] } | null) => {
+          if (cancelled) return;
+          const saved = Array.isArray(data?.messages) ? data.messages : [];
+          savedRef.current = JSON.stringify(saved);
+          setMessages(saved);
+        })
+        .catch(() => undefined)
+        .finally(() => { if (!cancelled) setRestored(true); });
+    }
     const sync = (event: StorageEvent) => { if (event.key === key) setMessages(loadStoredMessages(key)); };
     window.addEventListener("storage", sync);
-    return () => window.removeEventListener("storage", sync);
+    return () => { cancelled = true; window.removeEventListener("storage", sync); };
   }, [key]);
 
   useEffect(() => {
     if (!restored || !key) return;
-    try { window.sessionStorage.setItem(key, JSON.stringify(messages.slice(-40))); } catch { /* storage full or blocked */ }
+    const recent = messages.slice(-40);
+    try { window.sessionStorage.setItem(key, JSON.stringify(recent)); } catch { /* storage full or blocked */ }
+    const body = JSON.stringify(recent);
+    if (body === savedRef.current) return;
+    const timer = window.setTimeout(() => {
+      fetch("/api/assistant/history", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ messages: recent }) })
+        .then((response) => { if (response.ok) savedRef.current = body; })
+        .catch(() => undefined);
+    }, 1500);
+    return () => window.clearTimeout(timer);
   }, [messages, restored, key]);
 
   useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" }); }, [messages, busy]);
