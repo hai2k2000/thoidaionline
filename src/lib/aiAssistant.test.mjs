@@ -123,3 +123,14 @@ test("lookup tools cover HR data, hide sensitive fields and respect role modules
   assert.doesNotMatch(tools, /serverSupabase\.from\("assets"\)/);
   assert.match(agent, /getRoleAccessPolicy\(params\.actor\.roleCode\)\.modules/);
 });
+
+test("assistant draft card lets admin pick the assigner and sends onBehalfOfId", async () => {
+  const { readFileSync } = await import("node:fs");
+  const shell = readFileSync(new URL("../components/AiAssistantShell.tsx", import.meta.url), "utf8");
+  const page = readFileSync(new URL("../app/assistant/page.tsx", import.meta.url), "utf8");
+  assert.match(page, /isAdmin=\{user\.role_code === "admin"\}/);
+  assert.match(shell, /fetch\("\/api\/tasks\/assign", \{ signal/);
+  assert.match(shell, /isAdmin && !draft\.onBehalfOfId/);
+  assert.match(shell, /\.\.\.draftToAssignPayload\(draft\), onBehalfOfId: draft\.onBehalfOfId/);
+  assert.match(shell, /Người giao việc \(admin nhập thay\)/);
+});
