@@ -30,8 +30,11 @@ export function assistantModules(roleCode, baseModules) {
 export function assistantAddress(fullName, gender) {
   const parts = String(fullName ?? "").trim().split(/\s+/).filter(Boolean);
   const given = parts.at(-1) ?? "";
-  const title = gender === "male" ? "anh" : gender === "female" ? "chị" : "anh/chị";
-  return given ? `${title} ${given}` : title;
+  if (parts.length < 2) return "anh/chị";
+  // Hồ sơ chưa có giới tính: tên đệm có chữ "Thị" thì gọi "chị", còn lại "anh".
+  const guessed = parts.slice(1, -1).some((part) => part.toLocaleLowerCase("vi") === "thị") ? "chị" : "anh";
+  const title = gender === "male" ? "anh" : gender === "female" ? "chị" : guessed;
+  return `${title} ${given}`;
 }
 
 export function vietnamToday(now = new Date()) {
