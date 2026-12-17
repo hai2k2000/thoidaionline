@@ -186,7 +186,9 @@ test("right-hand assistant panel shrinks the page and shows a briefing without c
   assert.equal(assistantGreeting("anh Thiện", new Date("2026-12-17T01:00:00Z")), "Chào buổi sáng, anh Thiện");
   assert.equal(assistantGreeting("chị Lan", new Date("2026-12-17T08:00:00Z")), "Chào buổi chiều, chị Lan");
   const css = fs.readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
-  assert.match(css, /html\.td-ai-panel-open body \{ padding-right: var\(--td-ai-panel-width, 400px\); \}/);
+  assert.match(css, /html\.td-ai-dock-right body \{ padding-right: var\(--td-ai-panel-width, 400px\); \}/);
+  assert.match(css, /html\.td-ai-dock-left body \{ padding-left: var\(--td-ai-panel-width, 400px\); \}/);
+  assert.match(css, /html\.td-ai-dock-bottom body \{ padding-bottom: var\(--td-ai-panel-height, 360px\); \}/);
   const route = fs.readFileSync(new URL("../app/api/assistant/briefing/route.ts", import.meta.url), "utf8");
   assert.match(route, /userCanUseAiAssistant\(user\)/);
   assert.doesNotMatch(route, /runAssistant/);
@@ -291,4 +293,29 @@ test("Trợ lý báo tiến độ và xin nghỉ: phiếu nháp hợp lệ theo 
   assert.deepEqual(leave.draft, { startDate: "2026-12-18", endDate: "2026-12-18", startPeriod: "afternoon", endPeriod: "afternoon", leaveType: "personal", reason: "Việc gia đình" });
   assert.equal(policy.validateLeaveDraft({ loai: "phep_nam", tu_ngay: "2026-12-20", den_ngay: "2026-12-18", ly_do: "abc" }).ok, false);
   assert.equal(policy.validateLeaveDraft({ loai: "xx", tu_ngay: "2026-12-20", ly_do: "abc" }).ok, false);
+});
+
+test("normalizeStoredChat keeps the last 40 messages and resets sending drafts", async () => {
+  const { normalizeStoredChat } = await import("./aiAssistantPolicy.mjs");
+  const many = Array.from({ length: 45 }, (_, index) => ({ id: `m${index}`, role: index % 2 ? "assistant" : "user", text: `t${index}` }));
+  const kept = normalizeStoredChat(many);
+  assert.equal(kept.length, 40);
+  assert.equal(kept[0].id, "m5");
+  const reset = normalizeStoredChat([{ id: "a", role: "assistant", text: "x", leaveRequests: [{ status: "sending", reason: "ốm" }] }]);
+  assert.equal(reset[0].leaveRequests[0].status, "draft");
+  assert.equal(normalizeStoredChat([{ id: "a", role: "system", text: "x" }]), null);
+  assert.equal(normalizeStoredChat("nope"), null);
+  assert.deepEqual(normalizeStoredChat([]), []);
+});
+
+test("assistant collapses to a draggable icon and the panel can dock to an edge or float", async () => {
+  const fs = await import("node:fs");
+  const dock = fs.readFileSync(new URL("../components/AiAssistantDock.tsx", import.meta.url), "utf8");
+  assert.match(dock, /LAYOUT_KEY = "td-ai-assistant-layout-v1"/);
+  assert.match(dock, /window\.localStorage\.setItem\(LAYOUT_KEY/);
+  for (const label of ["Gắn vào cạnh trái", "Gắn vào cạnh dưới", "Thả nổi, kéo tự do", "Gắn vào cạnh phải"]) assert.ok(dock.includes(label));
+  assert.match(dock, /MOBILE_NAV_GAP = 88/);
+  assert.match(dock, /ArrowLeft/);
+  const shell = fs.readFileSync(new URL("../components/AiAssistantShell.tsx", import.meta.url), "utf8");
+  assert.match(shell, /\/api\/assistant\/history/);
 });

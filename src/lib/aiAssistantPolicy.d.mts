@@ -68,3 +68,7 @@ export type ProgressDraft = { taskId: string; taskTitle: string; reportedOn: str
 export declare function validateProgressDraft(input: unknown, today: string): { ok: true; draft: ProgressDraft } | { ok: false; error: string };
 export type LeaveDraft = { startDate: string; endDate: string; startPeriod: "full" | "morning" | "afternoon"; endPeriod: "full" | "morning" | "afternoon"; leaveType: "annual" | "sick" | "unpaid" | "personal" | "business"; reason: string };
 export declare function validateLeaveDraft(input: unknown): { ok: true; draft: LeaveDraft } | { ok: false; error: string };
+export declare const AI_ASSISTANT_ROLES: readonly string[];
+
+export declare const AI_ASSISTANT_STORED_MESSAGES: number;
+export declare function normalizeStoredChat(raw: unknown): Array<Record<string, unknown> & { id: string; role: "user" | "assistant"; text: string }> | null;

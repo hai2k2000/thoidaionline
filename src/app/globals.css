@@ -1143,7 +1143,9 @@ main section > h3 {
 @keyframes navigation-progress { from { background-position: 100% 0; } to { background-position: -100% 0; } }
 @media (prefers-reduced-motion: reduce) { .navigation-progress { animation: none; background: #ea580c; } }
 
-/* Right-hand AI assistant panel (editor-in-chief): the page shrinks instead of being covered. */
+/* AI assistant panel docked to an edge: the page shrinks instead of being covered. A floating panel sits on top. */
 @media (min-width: 1024px) {
-  html.td-ai-panel-open body { padding-right: var(--td-ai-panel-width, 400px); }
+  html.td-ai-dock-right body { padding-right: var(--td-ai-panel-width, 400px); }
+  html.td-ai-dock-left body { padding-left: var(--td-ai-panel-width, 400px); }
+  html.td-ai-dock-bottom body { padding-bottom: var(--td-ai-panel-height, 360px); }
 }
