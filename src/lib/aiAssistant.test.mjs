@@ -152,3 +152,15 @@ test("database lookup tool reuses the per-actor visible search and returns recor
   assert.match(tools, /link: `\/database\/records\/\$\{row\.id\}`/);
   assert.doesNotMatch(tools, /db_record_files.*download/);
 });
+
+test("assistant addresses the user by honorific and given name", async () => {
+  const { assistantAddress } = await import("./aiAssistantPolicy.mjs");
+  assert.equal(assistantAddress("Lê Quang Thiện", "male"), "anh Thiện");
+  assert.equal(assistantAddress("Lê Thị Bích Thuận", "female"), "chị Thuận");
+  assert.equal(assistantAddress("Nguyễn Duy Đông", null), "anh Đông");
+  assert.equal(assistantAddress("Phạm Thị Hưng", null), "chị Hưng");
+  assert.equal(assistantAddress("Admin", null), "anh/chị");
+  assert.equal(assistantAddress("", "male"), "anh/chị");
+  const agent = (await import("node:fs")).readFileSync(new URL("./aiAssistantAgent.ts", import.meta.url), "utf8");
+  assert.match(agent, /gọi là "\$\{params\.address\}"/);
+});

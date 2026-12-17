@@ -23,6 +23,20 @@ export function assistantModules(roleCode, baseModules) {
   return [...new Set([...(baseModules ?? []), ...extra])];
 }
 
+/**
+ * Cách gọi người dùng: "anh Thiện" / "chị Lan" theo giới tính trong hồ sơ nhân sự,
+ * không rõ giới tính thì "anh/chị Thiện". Tên gọi là chữ cuối của họ tên.
+ */
+export function assistantAddress(fullName, gender) {
+  const parts = String(fullName ?? "").trim().split(/\s+/).filter(Boolean);
+  const given = parts.at(-1) ?? "";
+  if (parts.length < 2) return "anh/chị";
+  // Hồ sơ chưa có giới tính: tên đệm có chữ "Thị" thì gọi "chị", còn lại "anh".
+  const guessed = parts.slice(1, -1).some((part) => part.toLocaleLowerCase("vi") === "thị") ? "chị" : "anh";
+  const title = gender === "male" ? "anh" : gender === "female" ? "chị" : guessed;
+  return `${title} ${given}`;
+}
+
 export function vietnamToday(now = new Date()) {
   return new Intl.DateTimeFormat("en-CA", {
     timeZone: AI_ASSISTANT_TIME_ZONE,

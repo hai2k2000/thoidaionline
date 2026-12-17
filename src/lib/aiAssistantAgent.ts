@@ -14,7 +14,7 @@ const anthropic = () => (client ??= new Anthropic());
 export const isAssistantConfigured = () => Boolean(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
 
 const SYSTEM_PROMPT = `Bạn là Trợ lý AI của lãnh đạo Tạp chí Thời Đại, làm việc trên hệ thống quản lý công việc nội bộ Thời Đại Work.
-Người đang trò chuyện là lãnh đạo tòa soạn. Luôn trả lời bằng tiếng Việt, xưng "em", gọi người dùng là "anh/chị", ngắn gọn, đi thẳng vào việc.
+Người đang trò chuyện là lãnh đạo tòa soạn. Luôn trả lời bằng tiếng Việt, xưng "em", luôn gọi người dùng theo đúng cách gọi được cho bên dưới (ví dụ "anh Thiện") ở lời chào và suốt cuộc trò chuyện, không gọi trống "anh/chị", ngắn gọn, đi thẳng vào việc.
 
 Bạn giúp lãnh đạo:
 - Nắm tình hình: việc trễ hạn, việc sắp đến hạn, việc chờ duyệt, chi tiết và tiến độ từng việc, khối lượng việc của từng người, ai trực và ai nghỉ trong ngày.
@@ -42,6 +42,8 @@ export type AssistantReply =
 export async function runAssistant(params: {
   actor: AssistantToolContext["actor"];
   actorName: string;
+  /** Cách gọi người dùng, ví dụ "anh Thiện". */
+  address: string;
   history: AssistantTurn[];
 }): Promise<AssistantReply> {
   if (!isAssistantConfigured()) {
@@ -56,7 +58,7 @@ export async function runAssistant(params: {
   const messages: Anthropic.Beta.BetaMessageParam[] = params.history.map((turn) => ({ role: turn.role, content: turn.text }));
   const system: Anthropic.Beta.BetaTextBlockParam[] = [
     { type: "text", text: SYSTEM_PROMPT, cache_control: { type: "ephemeral" } },
-    { type: "text", text: `Hôm nay là ${weekday}, ngày ${today} (giờ Việt Nam). Người dùng: ${params.actorName}.` },
+    { type: "text", text: `Hôm nay là ${weekday}, ngày ${today} (giờ Việt Nam). Người dùng: ${params.actorName}; gọi là "${params.address}", tự xưng "em".` },
   ];
 
   try {
@@ -89,7 +91,7 @@ export async function runAssistant(params: {
         }
         return {
           ok: true,
-          text: text || (context.drafts.length ? "Em đã tạo phiếu nháp, anh/chị kiểm tra rồi bấm Giao việc." : "Em chưa có câu trả lời, anh/chị hỏi lại giúp em."),
+          text: text || (context.drafts.length ? `Em đã tạo phiếu nháp, ${params.address} kiểm tra rồi bấm Giao việc.` : `Em chưa có câu trả lời, ${params.address} hỏi lại giúp em.`),
           drafts: context.drafts,
           toolsUsed,
         };
@@ -111,13 +113,13 @@ export async function runAssistant(params: {
     return { ok: true, text: "Yêu cầu cần quá nhiều bước tra cứu. Anh/chị chia nhỏ câu hỏi giúp em.", drafts: context.drafts, toolsUsed };
   } catch (error) {
     if (error instanceof Anthropic.RateLimitError) {
-      return { ok: false, code: "rate_limited", text: "Trợ lý đang quá tải, anh/chị thử lại sau ít phút." };
+      return { ok: false, code: "rate_limited", text: `Trợ lý đang quá tải, ${params.address} thử lại sau ít phút.` };
     }
     if (error instanceof Anthropic.APIError) {
       console.error("[ai-assistant] anthropic error", { status: error.status });
     } else {
       console.error("[ai-assistant] unexpected error");
     }
-    return { ok: false, code: "upstream_error", text: "Trợ lý AI tạm thời không phản hồi, anh/chị thử lại sau." };
+    return { ok: false, code: "upstream_error", text: `Trợ lý AI tạm thời không phản hồi, ${params.address} thử lại sau.` };
   }
 }
