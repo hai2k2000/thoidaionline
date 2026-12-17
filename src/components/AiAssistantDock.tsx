@@ -15,7 +15,7 @@ const NARROW = 400;
 const WIDE = 720;
 const BUBBLE = 56;
 const SNAP = 40;
-const MOBILE_NAV_GAP = 88;
+const MOBILE_NAV_GAP = 104;
 const DESKTOP_QUERY = "(min-width: 1024px)";
 
 type Mode = "right" | "left" | "bottom" | "float";
@@ -106,8 +106,10 @@ export default function AiAssistantDock() {
   useEffect(() => {
     if (!visible) return;
     const stored = window.sessionStorage.getItem(OPEN_KEY);
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- restore panel state; first page of a session opens it.
-    setOpen(stored === null ? true : stored === "1");
+    // Desktop: first page of a session opens the panel. Phone: always start as the bubble, tap to open.
+    const onDesktop = window.matchMedia(DESKTOP_QUERY).matches;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- restore panel state once the screen size is known.
+    setOpen(onDesktop ? (stored === null ? true : stored === "1") : false);
     setLayout(readLayout());
     const media = window.matchMedia(DESKTOP_QUERY);
     const syncMedia = () => setDesktop(media.matches);
@@ -128,6 +130,15 @@ export default function AiAssistantDock() {
       .catch(() => undefined);
     return () => { controller.abort(); media.removeEventListener("change", syncMedia); window.removeEventListener("resize", refit); };
   }, [visible]);
+
+  // On a phone the chat covers the screen: when the assistant opens a page, fold back to the bubble so the page shows.
+  const lastPath = useRef(pathname);
+  useEffect(() => {
+    if (lastPath.current === pathname) return;
+    lastPath.current = pathname;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- follow route changes.
+    if (!window.matchMedia(DESKTOP_QUERY).matches) setOpen(false);
+  }, [pathname]);
 
   // A docked panel makes room on the page; a floating one sits on top.
   useEffect(() => {

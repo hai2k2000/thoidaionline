@@ -177,7 +177,7 @@ test("corner assistant dock is for the editor-in-chief only and stays off the fu
   const layout = fs.readFileSync(new URL("../app/layout.tsx", import.meta.url), "utf8");
   assert.match(layout, /<AiAssistantDock \/><\/AuthProvider>/);
   const dock = fs.readFileSync(new URL("../components/AiAssistantDock.tsx", import.meta.url), "utf8");
-  assert.match(dock, /stored === null \? true/);
+  assert.match(dock, /onDesktop \? \(stored === null \? true : stored === "1"\) : false/);
 });
 
 test("right-hand assistant panel shrinks the page and shows a briefing without calling the model", async () => {
@@ -314,7 +314,7 @@ test("assistant collapses to a draggable icon and the panel can dock to an edge 
   assert.match(dock, /LAYOUT_KEY = "td-ai-assistant-layout-v1"/);
   assert.match(dock, /window\.localStorage\.setItem\(LAYOUT_KEY/);
   for (const label of ["Gắn vào cạnh trái", "Gắn vào cạnh dưới", "Thả nổi, kéo tự do", "Gắn vào cạnh phải"]) assert.ok(dock.includes(label));
-  assert.match(dock, /MOBILE_NAV_GAP = 88/);
+  assert.match(dock, /MOBILE_NAV_GAP = 104/);
   assert.match(dock, /ArrowLeft/);
   const shell = fs.readFileSync(new URL("../components/AiAssistantShell.tsx", import.meta.url), "utf8");
   assert.match(shell, /\/api\/assistant\/history/);
