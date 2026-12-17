@@ -1,4 +1,5 @@
 import { isCollaboratorRole } from "../lib/collaboratorRole.mjs";
+import { AI_ASSISTANT_DOCK_ROLES } from "../lib/aiAssistantPolicy.mjs";
 import type { Phase2Navigation } from "./phase2Navigation";
 
 export type MobileNavigationItem = {
@@ -54,5 +55,6 @@ export function getMobileNavigation(navigation: Phase2Navigation, roleCode: stri
     ...(attendance ? [{ id: "attendance", href: attendance.href, label: "Chấm công", kind: "attendance" as const }] : []),
     { id: "more", href: "more", label: "Thêm", kind: "more" },
   ];
-  return { items, menu, showHelp: !collaborator };
+  // Tổng biên tập dùng thanh Trợ lý AI thay cho Trợ giúp.
+  return { items, menu, showHelp: !collaborator && !AI_ASSISTANT_DOCK_ROLES.includes(roleCode) };
 }

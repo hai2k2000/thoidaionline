@@ -88,7 +88,7 @@ test("collaborator project.create alone does not bypass membership", () => {
 
 test("More menu exposes Help for roles that render HelpBot", () => {
   for (const roleCode of ["admin", "nhan_vien", "tong_bien_tap", "pho_tong_bien_tap", "cong_tac_vien"]) {
-    assert.equal(getMobileNavigation(getPhase2Navigation({ ...access, roleCode }), roleCode).showHelp, roleCode !== "cong_tac_vien");
+    assert.equal(getMobileNavigation(getPhase2Navigation({ ...access, roleCode }), roleCode).showHelp, !["cong_tac_vien", "tong_bien_tap"].includes(roleCode));
   }
   const source = readFileSync(new URL("./AppNav.tsx", import.meta.url), "utf8");
   assert.match(source, /Trợ giúp/);
