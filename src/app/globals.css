@@ -1142,3 +1142,8 @@ main section > h3 {
 }
 @keyframes navigation-progress { from { background-position: 100% 0; } to { background-position: -100% 0; } }
 @media (prefers-reduced-motion: reduce) { .navigation-progress { animation: none; background: #ea580c; } }
+
+/* Thanh Trợ lý AI bên phải (Tổng biên tập): trang co lại nhường chỗ thay vì bị che. */
+@media (min-width: 1024px) {
+  html.td-ai-panel-open body { padding-right: 400px; }
+}
