@@ -219,7 +219,7 @@ export default function AiAssistantDock() {
     >
       <span aria-hidden="true" className="absolute inset-0 animate-ping rounded-full bg-orange-400/30 motion-reduce:hidden" />
       <span aria-hidden="true" className="relative text-2xl leading-none">✦</span>
-      {briefing && briefing.overdue + briefing.dueToday > 0 ? <span aria-hidden="true" className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-red-600 px-1 text-[11px] font-bold ring-2 ring-white">{briefing.overdue + briefing.dueToday}</span> : null}
+      {briefing && briefing.overdue + briefing.dueToday > 0 ? <span aria-hidden="true" className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-red-600 px-1 text-xs font-bold ring-2 ring-white">{briefing.overdue + briefing.dueToday}</span> : null}
     </button>;
   }
 
