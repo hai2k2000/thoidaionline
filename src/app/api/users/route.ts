@@ -30,7 +30,7 @@ export async function GET() {
     rolesQuery,
     serverSupabase.from("departments").select("id,code,name,active").order("name"),
     serverSupabase.from("job_titles").select("id,code,name,display_order,active").order("display_order").order("name"),
-    serverSupabase.from("staff_users").select("id,full_name,username,email,phone,role_id,job_title_id,department_id,active,list_order,roles(code,name,level),job_titles(code,name,display_order,active),departments!staff_users_department_id_fkey(code,name)"),
+    serverSupabase.from("staff_users").select("id,full_name,username,email,phone,gender,role_id,job_title_id,department_id,active,list_order,roles(code,name,level),job_titles(code,name,display_order,active),departments!staff_users_department_id_fkey(code,name)"),
   ]);
   const error = roles.error || departments.error || jobTitles.error || users.error;
   if (error) return json({ error: "Không thể tải dữ liệu nhân sự." }, { status: 500 });
@@ -52,6 +52,7 @@ type Body = {
   user_id?: unknown;
   email?: unknown;
   phone?: unknown;
+  gender?: unknown;
 };
 
 function text(value: unknown) { return typeof value === "string" ? value.trim() : ""; }
@@ -177,6 +178,11 @@ async function mutate(request: Request, mode: "create" | "update") {
     const phone = validatePhone(body.phone);
     if (body.phone && !phone) return json({ error: "Số điện thoại không hợp lệ." }, { status: 400 });
     patch.phone = phone as string | null;
+  }
+  if (body && Object.prototype.hasOwnProperty.call(body, "gender")) {
+    const gender = body.gender === null || body.gender === "" ? null : body.gender;
+    if (gender !== null && gender !== "male" && gender !== "female" && gender !== "other") return json({ error: "Giới tính không hợp lệ." }, { status: 400 });
+    patch.gender = gender;
   }
   if (!Object.keys(patch).length) return json({ error: "Không có trường được phép cập nhật." }, { status: 400 });
   const { data, error } = await serverSupabase.from("staff_users").update(patch).eq("id", userId).select("id,full_name,username,role_id,job_title_id,department_id,active").maybeSingle();

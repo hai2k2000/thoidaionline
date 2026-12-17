@@ -35,6 +35,7 @@ type User = {
   username?: string | null;
   email: string | null;
   phone?: string | null;
+  gender?: "male" | "female" | "other" | null;
   role_id: string;
   job_title_id?: string | null;
   department_id: string;
@@ -85,6 +86,7 @@ export default function UsersPage() {
   const [editName, setEditName] = useState("");
   const [editEmail, setEditEmail] = useState("");
   const [editPhone, setEditPhone] = useState("");
+  const [editGender, setEditGender] = useState("");
   const [editRole, setEditRole] = useState("");
   const [editJobTitle, setEditJobTitle] = useState("");
   const [editDep, setEditDep] = useState("");
@@ -171,6 +173,7 @@ export default function UsersPage() {
     setEditName(u.full_name);
     setEditEmail(u.email ?? "");
     setEditPhone(u.phone ?? "");
+    setEditGender(u.gender ?? "");
     setEditRole(u.role_id);
     setEditJobTitle(u.job_title_id ?? "");
     setEditDep(u.department_id);
@@ -202,6 +205,7 @@ export default function UsersPage() {
       changes.email = editEmail.trim().toLowerCase();
     if (editPhone.trim() !== (selected.phone ?? ""))
       changes.phone = editPhone.trim();
+    if (editGender !== (selected.gender ?? "")) changes.gender = editGender;
     if (editRole !== selected.role_id) changes.role_id = editRole;
     if (editJobTitle !== (selected.job_title_id ?? ""))
       changes.job_title_id = editJobTitle;
@@ -589,6 +593,15 @@ export default function UsersPage() {
                   <label className="block text-sm">
                     Số điện thoại
                     <input type="tel" maxLength={32} disabled={!isAdmin || savingUser} className="mt-1 w-full rounded border px-3 py-2 disabled:bg-slate-100" value={editPhone} onChange={(e) => setEditPhone(e.target.value)} />
+                  </label>
+                  <label className="block text-sm">
+                    Giới tính
+                    <select disabled={!isAdmin || savingUser} className="mt-1 w-full rounded border px-3 py-2 disabled:bg-slate-100" value={editGender} onChange={(e) => setEditGender(e.target.value)}>
+                      <option value="">Chưa chọn</option>
+                      <option value="male">Nam</option>
+                      <option value="female">Nữ</option>
+                      <option value="other">Khác</option>
+                    </select>
                   </label>
                   <label className="block text-sm">
                     Chức vụ
