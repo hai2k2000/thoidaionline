@@ -4,7 +4,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { runAssistantTool, toolsForModules, type AssistantToolContext } from "@/lib/aiAssistantTools";
 import { attachmentBlocks, type AssistantAttachment } from "@/lib/aiAssistantAttachment";
 import { getRoleAccessPolicy } from "@/components/appNavState";
-import { assistantModules, assistantScope, vietnamToday, type AssistantTurn, type QuickReportDraft, type TaskDraft, type TaskReportDraft, type ProgressDraft, type LeaveDraft } from "@/lib/aiAssistantPolicy.mjs";
+import { assistantModules, assistantScope, estimateCostUsd, vietnamToday, type AssistantTurn, type QuickReportDraft, type TaskDraft, type TaskReportDraft, type ProgressDraft, type LeaveDraft } from "@/lib/aiAssistantPolicy.mjs";
 
 const MODEL = process.env.AI_ASSISTANT_MODEL || "claude-opus-5-5";
 const MAX_TOOL_ROUNDS = 12;
@@ -68,6 +68,10 @@ export type AssistantReply =
   | { ok: true; text: string; drafts: TaskDraft[]; quickReports?: QuickReportDraft[]; taskReports?: TaskReportDraft[]; progressReports?: ProgressDraft[]; leaveRequests?: LeaveDraft[]; toolsUsed: string[]; navigation?: { href: string; label: string } }
   | { ok: false; code: "not_configured" | "refused" | "upstream_error" | "rate_limited"; text: string };
 
+/** Số token và chi phí ước tính của một câu hỏi (cộng mọi vòng gọi công cụ). */
+export type AssistantMeter = { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; costUsd: number; model: string | null; calls: number };
+export const newAssistantMeter = (): AssistantMeter => ({ inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: 0, model: null, calls: 0 });
+
 export async function runAssistant(params: {
   actor: AssistantToolContext["actor"];
   actorName: string;
@@ -76,7 +80,7 @@ export async function runAssistant(params: {
   history: AssistantTurn[];
   /** Tệp đính kèm câu hỏi cuối cùng (không lưu lại trong lịch sử). */
   attachment?: AssistantAttachment | null;
-}): Promise<AssistantReply> {
+}, meter: AssistantMeter = newAssistantMeter()): Promise<AssistantReply> {
   if (!isAssistantConfigured()) {
     return { ok: false, code: "not_configured", text: "Trợ lý AI chưa được cấu hình khóa API Anthropic trên máy chủ." };
   }
@@ -113,6 +117,14 @@ export async function runAssistant(params: {
         tools: round < MAX_TOOL_ROUNDS ? tools : [],
         messages,
       });
+      const usage = response.usage;
+      meter.calls += 1;
+      meter.model = response.model ?? meter.model;
+      meter.inputTokens += usage?.input_tokens ?? 0;
+      meter.outputTokens += usage?.output_tokens ?? 0;
+      meter.cacheReadTokens += usage?.cache_read_input_tokens ?? 0;
+      meter.cacheWriteTokens += usage?.cache_creation_input_tokens ?? 0;
+      meter.costUsd = Math.round((meter.costUsd + estimateCostUsd(response.model, usage)) * 1_000_000) / 1_000_000;
 
       if (response.stop_reason === "refusal") {
         return { ok: false, code: "refused", text: "Trợ lý không thể xử lý yêu cầu này. Anh/chị thử diễn đạt lại giúp em." };

@@ -1,6 +1,7 @@
 import { loadAssistantAddress } from "@/lib/aiAssistantAddress";
 import { apiError, apiJson, requireMutationActor } from "@/lib/serverApi";
-import { runAssistant } from "@/lib/aiAssistantAgent";
+import { newAssistantMeter, runAssistant } from "@/lib/aiAssistantAgent";
+import { addToMonthCost, alertBudgetIfOver, checkAiLimits, monthCostUsd } from "@/lib/aiAssistantLimits";
 import { normalizeHistory } from "@/lib/aiAssistantPolicy.mjs";
 import { userCanUseAiAssistant } from "@/lib/aiAssistantAccess";
 import { serverSupabase } from "@/lib/serverSupabase";
@@ -8,17 +9,6 @@ import { parseAttachment } from "@/lib/aiAssistantAttachment";
 import { getSessionUser } from "@/lib/serverSession";
 
 export const maxDuration = 120;
-
-const DAILY_LIMIT = Number(process.env.AI_ASSISTANT_DAILY_LIMIT || 200);
-const usage = new Map<string, { day: string; count: number }>();
-
-function consume(userId: string) {
-  const day = new Date().toISOString().slice(0, 10);
-  const entry = usage.get(userId);
-  const next = entry && entry.day === day ? { day, count: entry.count + 1 } : { day, count: 1 };
-  usage.set(userId, next);
-  return next.count <= DAILY_LIMIT;
-}
 
 /** Cách gọi người dùng cho ô trợ lý ở góc màn hình. */
 export async function GET() {
@@ -41,10 +31,10 @@ export async function POST(request: Request) {
   if (attachment === "invalid") {
     return apiJson({ ok: false, code: "invalid_attachment", text: "Tệp đính kèm cần là PDF, Word (.docx), ảnh hoặc văn bản, tối đa 8 MB." }, 400);
   }
-  if (!consume(actor.id)) {
-    return apiJson({ ok: false, code: "rate_limited", text: "Anh/chị đã dùng hết lượt hỏi trợ lý trong hôm nay." }, 429);
-  }
+  const limit = await checkAiLimits(actor);
+  if (!limit.ok) return apiJson({ ok: false, code: limit.code, text: limit.text }, 429);
 
+  const meter = newAssistantMeter();
   const reply = await runAssistant({
     actor: {
       id: actor.id,
@@ -58,7 +48,7 @@ export async function POST(request: Request) {
     address: await loadAssistantAddress(actor.id, actor.full_name),
     history,
     attachment,
-  });
+  }, meter);
 
   const question = history[history.length - 1]?.text ?? "";
   await serverSupabase.from("audit_logs").insert({
@@ -71,10 +61,22 @@ export async function POST(request: Request) {
       attachment: attachment ? attachment.mediaType : null,
       tools: reply.ok ? reply.toolsUsed : [],
       drafts: reply.ok ? reply.drafts.length : 0,
+      model: meter.model,
+      calls: meter.calls,
+      input_tokens: meter.inputTokens,
+      output_tokens: meter.outputTokens,
+      cache_read_tokens: meter.cacheReadTokens,
+      cache_write_tokens: meter.cacheWriteTokens,
+      cost_usd: meter.costUsd,
     },
   }).then(({ error }) => {
     if (error) console.error("[ai-assistant] audit insert failed", { code: error.code });
   });
+
+  if (meter.costUsd > 0) {
+    addToMonthCost(meter.costUsd);
+    void monthCostUsd().then(alertBudgetIfOver).catch(() => undefined);
+  }
 
   return apiJson(reply, reply.ok ? 200 : reply.code === "not_configured" ? 503 : 502);
 }
