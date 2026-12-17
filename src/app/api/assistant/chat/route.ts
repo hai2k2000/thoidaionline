@@ -4,6 +4,7 @@ import { runAssistant } from "@/lib/aiAssistantAgent";
 import { normalizeHistory } from "@/lib/aiAssistantPolicy.mjs";
 import { userCanUseAiAssistant } from "@/lib/aiAssistantAccess";
 import { serverSupabase } from "@/lib/serverSupabase";
+import { parseAttachment } from "@/lib/aiAssistantAttachment";
 import { getSessionUser } from "@/lib/serverSession";
 
 export const maxDuration = 120;
@@ -33,9 +34,13 @@ export async function POST(request: Request) {
   const actor = guard.actor;
   if (!await userCanUseAiAssistant(actor)) return apiError("forbidden", 403);
 
-  const body = await request.json().catch(() => null) as { messages?: unknown } | null;
+  const body = await request.json().catch(() => null) as { messages?: unknown; attachment?: unknown } | null;
   const history = normalizeHistory(body?.messages);
   if (!history) return apiError("invalid_request", 400);
+  const attachment = parseAttachment(body?.attachment);
+  if (attachment === "invalid") {
+    return apiJson({ ok: false, code: "invalid_attachment", text: "Tệp đính kèm cần là PDF, Word (.docx), ảnh hoặc văn bản, tối đa 8 MB." }, 400);
+  }
   if (!consume(actor.id)) {
     return apiJson({ ok: false, code: "rate_limited", text: "Anh/chị đã dùng hết lượt hỏi trợ lý trong hôm nay." }, 429);
   }
@@ -52,6 +57,7 @@ export async function POST(request: Request) {
     actorName: actor.full_name,
     address: await loadAssistantAddress(actor.id, actor.full_name),
     history,
+    attachment,
   });
 
   const question = history[history.length - 1]?.text ?? "";
@@ -62,6 +68,7 @@ export async function POST(request: Request) {
     action: reply.ok ? "answer" : `error:${reply.code}`,
     new_data: {
       question_length: question.length,
+      attachment: attachment ? attachment.mediaType : null,
       tools: reply.ok ? reply.toolsUsed : [],
       drafts: reply.ok ? reply.drafts.length : 0,
     },

@@ -951,7 +951,7 @@ export async function runAssistantTool(name: string, rawInput: unknown, context:
         return json({ ket_qua: "Đã hiện phiếu nháp báo việc phát sinh. CHƯA lưu cho tới khi người dùng bấm Lưu trên phiếu.", phieu: result.draft });
       }
       case "tao_phieu_giao_viec": {
-        if (context.drafts.length >= 5) return failure("Đã có 5 phiếu nháp trong lượt này; hãy để người dùng xử lý trước.");
+        if (context.drafts.length >= 15) return failure("Đã có 15 phiếu nháp trong lượt này; hãy để người dùng xử lý trước rồi tạo tiếp.");
         const options = await loadOptions(context);
         const result = validateTaskDraft(input, options, context.today);
         if (!result.ok) return failure(result.error);
