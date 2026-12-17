@@ -15,6 +15,14 @@ export function canUseAiAssistant(roleCode) {
 }
 
 /** Today's date (YYYY-MM-DD) in Vietnam time. */
+/** Trợ lý AI: TBT được tra thêm Sổ tài liệu và tài sản (chỉ đọc, không gồm tài liệu mật). */
+export const AI_ASSISTANT_EXTRA_MODULES = Object.freeze({ tong_bien_tap: Object.freeze(["documents", "assets"]) });
+
+export function assistantModules(roleCode, baseModules) {
+  const extra = AI_ASSISTANT_EXTRA_MODULES[roleCode] ?? [];
+  return [...new Set([...(baseModules ?? []), ...extra])];
+}
+
 export function vietnamToday(now = new Date()) {
   return new Intl.DateTimeFormat("en-CA", {
     timeZone: AI_ASSISTANT_TIME_ZONE,

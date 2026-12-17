@@ -134,3 +134,12 @@ test("assistant draft card lets admin pick the assigner and sends onBehalfOfId",
   assert.match(shell, /\.\.\.draftToAssignPayload\(draft\), onBehalfOfId: draft\.onBehalfOfId/);
   assert.match(shell, /Người giao việc \(admin nhập thay\)/);
 });
+
+test("TBT gets read-only documents and assets in the assistant; others unchanged", async () => {
+  const { assistantModules } = await import("./aiAssistantPolicy.mjs");
+  assert.deepEqual(assistantModules("tong_bien_tap", ["work", "hr"]), ["work", "hr", "documents", "assets"]);
+  assert.deepEqual(assistantModules("admin", ["work", "documents"]), ["work", "documents"]);
+  assert.deepEqual(assistantModules("pho_tong_bien_tap", ["work"]), ["work"]);
+  const tools = (await import("node:fs")).readFileSync(new URL("./aiAssistantTools.ts", import.meta.url), "utf8");
+  assert.match(tools, /\.neq\("confidentiality", "secret"\)/);
+});

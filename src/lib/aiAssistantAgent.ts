@@ -3,7 +3,7 @@ import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 import { runAssistantTool, toolsForModules, type AssistantToolContext } from "@/lib/aiAssistantTools";
 import { getRoleAccessPolicy } from "@/components/appNavState";
-import { vietnamToday, type AssistantTurn, type TaskDraft } from "@/lib/aiAssistantPolicy.mjs";
+import { assistantModules, vietnamToday, type AssistantTurn, type TaskDraft } from "@/lib/aiAssistantPolicy.mjs";
 
 const MODEL = process.env.AI_ASSISTANT_MODEL || "claude-opus-5-5";
 const MAX_TOOL_ROUNDS = 8;
@@ -49,7 +49,7 @@ export async function runAssistant(params: {
   }
   const today = vietnamToday();
   const weekday = WEEKDAYS[new Date(`${today}T12:00:00Z`).getUTCDay()];
-  const modules = getRoleAccessPolicy(params.actor.roleCode).modules;
+  const modules = assistantModules(params.actor.roleCode, getRoleAccessPolicy(params.actor.roleCode).modules);
   const tools = toolsForModules(modules);
   const context: AssistantToolContext = { actor: params.actor, modules, today, drafts: [] };
   const toolsUsed: string[] = [];
