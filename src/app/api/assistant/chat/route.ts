@@ -3,6 +3,7 @@ import { apiError, apiJson, requireMutationActor } from "@/lib/serverApi";
 import { runAssistant } from "@/lib/aiAssistantAgent";
 import { canUseAiAssistant, normalizeHistory } from "@/lib/aiAssistantPolicy.mjs";
 import { serverSupabase } from "@/lib/serverSupabase";
+import { getSessionUser } from "@/lib/serverSession";
 
 export const maxDuration = 120;
 
@@ -15,6 +16,14 @@ function consume(userId: string) {
   const next = entry && entry.day === day ? { day, count: entry.count + 1 } : { day, count: 1 };
   usage.set(userId, next);
   return next.count <= DAILY_LIMIT;
+}
+
+/** Cách gọi người dùng cho ô trợ lý ở góc màn hình. */
+export async function GET() {
+  const user = await getSessionUser();
+  if (!user) return apiError("unauthenticated", 401);
+  if (!canUseAiAssistant(user.role_code)) return apiError("forbidden", 403);
+  return apiJson({ address: await loadAssistantAddress(user.id, user.full_name) });
 }
 
 export async function POST(request: Request) {

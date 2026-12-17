@@ -9,6 +9,7 @@ import PushNotificationCard from "@/components/PushNotificationCard";
 import ServiceWorkerRegistration from "@/components/ServiceWorkerRegistration";
 import VersionRefresh from "@/components/VersionRefresh";
 import NavigationProgress from "@/components/NavigationProgress";
+import AiAssistantDock from "@/components/AiAssistantDock";
 import { getReleaseBuild, getReleaseLabel } from "@/lib/releaseBuild.mjs";
 import { ReleaseVersionProvider } from "@/components/ReleaseVersion";
 
@@ -51,7 +52,7 @@ export default async function RootLayout({
         <ServiceWorkerRegistration />
         <NavigationProgress />
         <VersionRefresh build={await getReleaseBuild()} />
-        <ReleaseVersionProvider label={await getReleaseLabel()}><ActionFeedbackProvider><ConfirmDialogProvider><AuthProvider><PushNotificationCard banner />{children}</AuthProvider></ConfirmDialogProvider></ActionFeedbackProvider></ReleaseVersionProvider>
+        <ReleaseVersionProvider label={await getReleaseLabel()}><ActionFeedbackProvider><ConfirmDialogProvider><AuthProvider><PushNotificationCard banner />{children}<AiAssistantDock /></AuthProvider></ConfirmDialogProvider></ActionFeedbackProvider></ReleaseVersionProvider>
       </body>
     </html>
   );

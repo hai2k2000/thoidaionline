@@ -23,6 +23,8 @@ export type TaskDraft = {
   watchers: { id: string; name: string }[];
 };
 
+export declare const AI_ASSISTANT_DOCK_ROLES: readonly string[];
+export declare function showAiAssistantDock(roleCode: string | null | undefined, pathname: string | null | undefined): boolean;
 export declare function canUseAiAssistant(roleCode: string | null | undefined): boolean;
 export declare const AI_ASSISTANT_EXTRA_MODULES: Readonly<Record<string, readonly string[]>>;
 export declare function assistantModules(roleCode: string | null | undefined, baseModules: readonly string[] | null | undefined): string[];
