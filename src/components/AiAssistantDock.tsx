@@ -3,12 +3,17 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
+import type React from "react";
 import { AiAssistantChat } from "@/components/AiAssistantShell";
 import { useAuth } from "@/lib/auth";
 import { showAiAssistantDock } from "@/lib/aiAssistantPolicy.mjs";
 
 const OPEN_KEY = "td-ai-assistant-dock-open";
 const PANEL_CLASS = "td-ai-panel-open";
+const WIDTH_KEY = "td-ai-assistant-panel-width";
+const NARROW = 400;
+const WIDE = 720;
+const clampWidth = (value: number) => Math.round(Math.min(Math.max(value, 340), Math.max(400, window.innerWidth * 0.7)));
 
 type Briefing = {
   today: string;
@@ -35,12 +40,15 @@ export default function AiAssistantDock() {
   const [address, setAddress] = useState("anh/chị");
   const [greeting, setGreeting] = useState("");
   const [briefing, setBriefing] = useState<Briefing | null>(null);
+  const [width, setWidth] = useState(NARROW);
 
   useEffect(() => {
     if (!visible) return;
     const stored = window.sessionStorage.getItem(OPEN_KEY);
     // eslint-disable-next-line react-hooks/set-state-in-effect -- restore panel state; first page of a session opens it.
     setOpen(stored === null ? true : stored === "1");
+    const savedWidth = Number(window.localStorage.getItem(WIDTH_KEY));
+    if (savedWidth) setWidth(clampWidth(savedWidth));
     const controller = new AbortController();
     fetch("/api/assistant/briefing", { signal: controller.signal })
       .then((response) => (response.ok ? response.json() : null))
@@ -57,8 +65,24 @@ export default function AiAssistantDock() {
     const root = document.documentElement;
     if (visible && open) root.classList.add(PANEL_CLASS);
     else root.classList.remove(PANEL_CLASS);
+    root.style.setProperty("--td-ai-panel-width", `${width}px`);
     return () => root.classList.remove(PANEL_CLASS);
-  }, [visible, open]);
+  }, [visible, open, width]);
+
+  const saveWidth = (next: number) => {
+    const value = clampWidth(next);
+    setWidth(value);
+    try { window.localStorage.setItem(WIDTH_KEY, String(value)); } catch { /* ignore */ }
+  };
+
+  const startResize = (event: React.PointerEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    const move = (moveEvent: PointerEvent) => saveWidth(window.innerWidth - moveEvent.clientX);
+    const stop = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", stop); document.body.style.userSelect = ""; };
+    document.body.style.userSelect = "none";
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", stop);
+  };
 
   if (!visible) return null;
 
@@ -97,14 +121,17 @@ export default function AiAssistantDock() {
     </div>
   </div>;
 
-  return <aside aria-label="Trợ lý AI" className="fixed inset-0 z-50 flex flex-col border-orange-100 bg-white text-slate-900 shadow-2xl lg:inset-y-0 lg:left-auto lg:right-0 lg:w-[400px] lg:border-l print:hidden">
+  const wide = width >= (NARROW + WIDE) / 2;
+  return <aside aria-label="Trợ lý AI" style={{ "--td-ai-panel-width": `${width}px` } as React.CSSProperties} className="fixed inset-0 z-50 flex flex-col border-orange-100 bg-white text-slate-900 shadow-2xl lg:inset-y-0 lg:left-auto lg:right-0 lg:w-[var(--td-ai-panel-width)] lg:border-l print:hidden">
+    <div role="separator" aria-orientation="vertical" aria-label="Kéo để đổi độ rộng Trợ lý AI" onPointerDown={startResize} onDoubleClick={() => saveWidth(wide ? NARROW : WIDE)} className="absolute inset-y-0 -left-1 hidden w-2 cursor-col-resize lg:block hover:bg-orange-200/60" />
     <header className="flex items-center justify-between gap-2 border-b border-slate-100 px-4 py-3">
       <div className="flex items-center gap-2.5">
         <span aria-hidden="true" className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-orange-600 to-rose-600 text-white shadow-sm">✦</span>
         <div><p className="text-sm font-bold">Trợ lý AI</p><p className="flex items-center gap-1 text-xs text-slate-500"><span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />Sẵn sàng</p></div>
       </div>
       <div className="flex items-center gap-1">
-        <Link href="/assistant" className="whitespace-nowrap rounded-lg px-2 py-1 text-xs font-semibold text-orange-800 hover:bg-orange-50">Toàn màn hình</Link>
+        <button type="button" onClick={() => saveWidth(wide ? NARROW : WIDE)} className="hidden whitespace-nowrap rounded-lg px-2 py-1 text-xs font-semibold text-orange-800 hover:bg-orange-50 lg:inline-flex">{wide ? "Thu hẹp" : "Mở rộng"}</button>
+        <Link href="/assistant" className="whitespace-nowrap rounded-lg px-2 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-50">Toàn màn hình</Link>
         <button type="button" onClick={() => toggle(false)} aria-label="Thu gọn Trợ lý AI" className="flex h-8 w-8 items-center justify-center rounded-lg text-xl leading-none text-slate-500 hover:bg-slate-100">»</button>
       </div>
     </header>

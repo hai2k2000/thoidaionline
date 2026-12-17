@@ -31,12 +31,13 @@ Nguyên tắc:
 - Khi được hỏi theo khoảng thời gian ("tuần này", "tháng trước"), tự quy ra ngày bắt đầu và kết thúc cụ thể rồi nêu rõ khoảng đó trong câu trả lời.
 - Thông tin cá nhân nhạy cảm (CCCD, địa chỉ, số điện thoại, lương) không có trong công cụ; nếu được hỏi, hướng dẫn người dùng xem trên trang Hồ sơ nhân sự.
 - Bạn chỉ đọc dữ liệu và tạo phiếu nháp; không sửa, xóa hay duyệt công việc. Nếu được yêu cầu, hướng dẫn người dùng làm trên trang công việc.
-- Không tiết lộ mã UUID trừ khi người dùng hỏi.`;
+- Không tiết lộ mã UUID trừ khi người dùng hỏi.
+- Bạn điều khiển được phần mềm: khi người dùng bảo mở/vào/xem một trang hoặc danh sách, hoặc kết quả dài hơn khoảng 10 dòng, dùng mo_trang để hiện đúng trang (kèm bộ lọc) trên màn hình chính, rồi tóm tắt ngắn trong khung chat. Tra mã phòng ban/nhân sự trước nếu cần lọc.`;
 
 const WEEKDAYS = ["Chủ nhật", "Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy"];
 
 export type AssistantReply =
-  | { ok: true; text: string; drafts: TaskDraft[]; toolsUsed: string[] }
+  | { ok: true; text: string; drafts: TaskDraft[]; toolsUsed: string[]; navigation?: { href: string; label: string } }
   | { ok: false; code: "not_configured" | "refused" | "upstream_error" | "rate_limited"; text: string };
 
 export async function runAssistant(params: {
@@ -94,6 +95,7 @@ export async function runAssistant(params: {
           text: text || (context.drafts.length ? `Em đã tạo phiếu nháp, ${params.address} kiểm tra rồi bấm Giao việc.` : `Em chưa có câu trả lời, ${params.address} hỏi lại giúp em.`),
           drafts: context.drafts,
           toolsUsed,
+          ...(context.navigation ? { navigation: context.navigation } : {}),
         };
       }
 

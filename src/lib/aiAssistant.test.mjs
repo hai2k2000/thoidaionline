@@ -186,8 +186,23 @@ test("right-hand assistant panel shrinks the page and shows a briefing without c
   assert.equal(assistantGreeting("anh Thiện", new Date("2026-12-17T01:00:00Z")), "Chào buổi sáng, anh Thiện");
   assert.equal(assistantGreeting("chị Lan", new Date("2026-12-17T08:00:00Z")), "Chào buổi chiều, chị Lan");
   const css = fs.readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
-  assert.match(css, /html\.td-ai-panel-open body \{ padding-right: 400px; \}/);
+  assert.match(css, /html\.td-ai-panel-open body \{ padding-right: var\(--td-ai-panel-width, 400px\); \}/);
   const route = fs.readFileSync(new URL("../app/api/assistant/briefing/route.ts", import.meta.url), "utf8");
   assert.match(route, /canUseAiAssistant\(user\.role_code\)/);
   assert.doesNotMatch(route, /runAssistant/);
+});
+
+test("assistant can open pages on the main screen with safe internal links and filters", async () => {
+  const { buildAssistantNavigation, isSafeAssistantHref } = await import("./aiAssistantPolicy.mjs");
+  const dept = "11111111-1111-4111-8111-111111111111";
+  assert.deepEqual(buildAssistantNavigation({ trang: "danh_sach_cong_viec", han: "tre_han", phong_ban_id: dept, mo_ta: "Việc trễ hạn" }), { ok: true, href: `/tasks?department=${dept}&deadline=overdue`, label: "Việc trễ hạn" });
+  assert.deepEqual(buildAssistantNavigation({ trang: "lich_truc" }), { ok: true, href: "/duty-schedule", label: "Lịch trực" });
+  assert.equal(buildAssistantNavigation({ trang: "co_so_du_lieu", tu_khoa: "hợp đồng quảng cáo" }).href, "/database/records?q=h%E1%BB%A3p+%C4%91%E1%BB%93ng+qu%E1%BA%A3ng+c%C3%A1o");
+  assert.equal(buildAssistantNavigation({ trang: "chi_tiet_cong_viec", id: "x" }).ok, false);
+  assert.equal(buildAssistantNavigation({ trang: "https://evil.example" }).ok, false);
+  assert.equal(buildAssistantNavigation({ trang: "danh_sach_cong_viec", phong_ban_id: "../../x" }).href, "/tasks");
+  assert.equal(isSafeAssistantHref("/tasks?q=a"), true);
+  assert.equal(isSafeAssistantHref("//evil.example"), false);
+  assert.equal(isSafeAssistantHref("https://evil.example"), false);
+  assert.equal(isSafeAssistantHref("/\\evil"), false);
 });

@@ -1145,5 +1145,5 @@ main section > h3 {
 
 /* Right-hand AI assistant panel (editor-in-chief): the page shrinks instead of being covered. */
 @media (min-width: 1024px) {
-  html.td-ai-panel-open body { padding-right: 400px; }
+  html.td-ai-panel-open body { padding-right: var(--td-ai-panel-width, 400px); }
 }
