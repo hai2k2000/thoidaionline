@@ -13,15 +13,31 @@ const PRIORITIES = ["low", "normal", "high", "urgent"];
 /** Ô trợ lý ở góc màn hình: chỉ Tổng biên tập, tự mở lần đầu mỗi phiên, ẩn ở trang Trợ lý AI và trang đăng nhập. */
 export const AI_ASSISTANT_DOCK_ROLES = Object.freeze(["tong_bien_tap"]);
 
-export function showAiAssistantDock(roleCode, pathname) {
-  if (!AI_ASSISTANT_DOCK_ROLES.includes(roleCode)) return false;
+export function showAiAssistantDock(roleCode, pathname, pilot = false) {
+  if (!AI_ASSISTANT_DOCK_ROLES.includes(roleCode) && pilot !== true) return false;
   const path = String(pathname ?? "");
   return !["/assistant", "/login", "/forgot-password", "/reset-password"].some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
 }
 
-export function canUseAiAssistant(roleCode) {
-  return AI_ASSISTANT_ROLES.includes(String(roleCode ?? ""));
+export function canUseAiAssistant(roleCode, userId = null, pilotUserIds = []) {
+  if (AI_ASSISTANT_ROLES.includes(String(roleCode ?? ""))) return true;
+  return typeof userId === "string" && pilotUserIds.includes(userId.toLowerCase());
 }
+
+/** Danh sách tài khoản dùng thử Trợ lý AI (biến môi trường AI_ASSISTANT_PILOT_USER_IDS, mã cách nhau bởi dấu phẩy). */
+export function parsePilotUserIds(raw) {
+  return String(raw ?? "").split(/[\s,;]+/).map((item) => item.trim().toLowerCase()).filter((item) => /^[0-9a-f-]{36}$/.test(item));
+}
+
+/** Lãnh đạo tra toàn cơ quan; mọi tài khoản khác chỉ thấy dữ liệu của chính mình. */
+export function assistantScope(roleCode) {
+  return AI_ASSISTANT_ROLES.includes(String(roleCode ?? "")) ? "leader" : "self";
+}
+
+/** Công cụ được dùng ở chế độ cá nhân (nhân viên dùng thử). */
+export const AI_ASSISTANT_SELF_TOOLS = Object.freeze(["xem_cong_viec", "chi_tiet_cong_viec", "tra_cham_cong", "tra_nghi_phep", "tra_co_so_du_lieu", "mo_trang"]);
+/** Trang nhân viên được nhờ mở (không có trang chỉ dành cho lãnh đạo). */
+export const AI_ASSISTANT_SELF_PAGES = Object.freeze(["tong_quan", "danh_sach_cong_viec", "bao_cao_cong_viec", "cham_cong", "lich_lam_viec", "lich_truc", "lam_viec_online", "thong_bao", "co_so_du_lieu", "chi_tiet_cong_viec", "chi_tiet_ho_so"]);
 
 /** Today's date (YYYY-MM-DD) in Vietnam time. */
 /** Trợ lý AI: TBT được tra thêm Sổ tài liệu và tài sản (chỉ đọc, không gồm tài liệu mật). */
@@ -114,6 +130,8 @@ export function buildAssistantNavigation(input) {
   } else if (key === "co_so_du_lieu") {
     if (text(input.tu_khoa)) params.set("q", text(input.tu_khoa));
     if (RECORD_STATUSES.includes(input.trang_thai)) params.set("status", input.trang_thai);
+  } else if (key === "chi_tiet_cong_viec" && input.cham_diem === true) {
+    params.set("aiScore", "1");
   }
   const query = params.toString();
   const label = text(input?.mo_ta) ?? page.label;

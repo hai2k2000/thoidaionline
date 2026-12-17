@@ -103,6 +103,7 @@ export const taskHandlers = createTaskApplication({
     return can(rbacActor, taskBasePermission(action, user.role_code), resource);
   },
   normalizeLegacyEvaluationInput,
+  suggestCompletionScore: async (taskId, actorId) => (await import("@/lib/aiTaskScoring")).suggestCompletionScore(taskId, actorId),
   newUuid: randomUUID,
   uploadPrivateAttachment: async (path, data, mimeType) => {
     const { error } = await privateAttachments.upload(path, data, {

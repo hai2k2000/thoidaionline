@@ -20,9 +20,17 @@ type Briefing = {
   overdue: number;
   dueToday: number;
   pendingReview: number;
+  open?: number;
   away: string[];
   duty: { position: string | null; name: string | null }[];
 };
+
+const SELF_QUICK_ASKS = [
+  "Hôm nay tôi cần làm gì trước?",
+  "Chấm công tháng này của tôi",
+  "Mở danh sách việc của tôi",
+  "Tìm hồ sơ trong cơ sở dữ liệu",
+];
 
 const QUICK_ASKS = [
   "Giao việc nhanh",
@@ -35,12 +43,13 @@ const QUICK_ASKS = [
 export default function AiAssistantDock() {
   const { user } = useAuth();
   const pathname = usePathname();
-  const visible = showAiAssistantDock(user?.role_code, pathname);
+  const visible = showAiAssistantDock(user?.role_code, pathname, user?.ai_assistant_pilot === true);
   const [open, setOpen] = useState(false);
   const [address, setAddress] = useState("anh/chị");
   const [greeting, setGreeting] = useState("");
   const [briefing, setBriefing] = useState<Briefing | null>(null);
   const [width, setWidth] = useState(NARROW);
+  const [scope, setScope] = useState<"leader" | "self">("leader");
 
   useEffect(() => {
     if (!visible) return;
@@ -52,7 +61,8 @@ export default function AiAssistantDock() {
     const controller = new AbortController();
     fetch("/api/assistant/briefing", { signal: controller.signal })
       .then((response) => (response.ok ? response.json() : null))
-      .then((data: { address?: string; greeting?: string; briefing?: Briefing | null } | null) => {
+      .then((data: { address?: string; greeting?: string; briefing?: Briefing | null; scope?: "leader" | "self" } | null) => {
+        if (data?.scope) setScope(data.scope);
         if (data?.address) setAddress(data.address);
         if (data?.greeting) setGreeting(data.greeting);
         if (data?.briefing) setBriefing(data.briefing);
@@ -106,7 +116,12 @@ export default function AiAssistantDock() {
       <p className="mt-1 text-lg font-bold leading-snug">{greeting || `Chào ${address}`}</p>
       <p className="mt-1 text-sm text-orange-50">Em đã xem qua hệ thống. {address.charAt(0).toUpperCase() + address.slice(1)} chỉ cần hỏi, không cần mở từng trang.</p>
     </div>
-    {briefing ? <div className="grid grid-cols-2 gap-2">
+    {briefing && scope === "self" ? <div className="grid grid-cols-2 gap-2">
+      <Stat value={briefing.open ?? 0} label="việc đang làm" tone="calm" onClick={() => ask("Liệt kê việc tôi đang làm, việc nào nên làm trước?")} />
+      <Stat value={briefing.dueToday} label="việc đến hạn hôm nay" tone={briefing.dueToday ? "warn" : "calm"} onClick={() => ask("Việc nào của tôi đến hạn hôm nay?")} />
+      <Stat value={briefing.overdue} label="việc trễ hạn" tone={briefing.overdue ? "danger" : "calm"} onClick={() => ask("Việc nào của tôi đang trễ hạn?")} />
+      <Stat value={briefing.pendingReview} label="việc chờ duyệt" tone="calm" onClick={() => ask("Việc nào của tôi đang chờ duyệt?")} />
+    </div> : briefing ? <div className="grid grid-cols-2 gap-2">
       <Stat value={briefing.overdue} label="việc trễ hạn" tone={briefing.overdue ? "danger" : "calm"} onClick={() => ask("Liệt kê các việc đang trễ hạn, nhóm theo phòng ban")} />
       <Stat value={briefing.dueToday} label="việc đến hạn hôm nay" tone={briefing.dueToday ? "warn" : "calm"} onClick={() => ask("Những việc nào đến hạn hôm nay?")} />
       <Stat value={briefing.pendingReview} label="việc chờ duyệt" tone={briefing.pendingReview ? "warn" : "calm"} onClick={() => ask("Những việc nào đang chờ duyệt?")} />
@@ -117,7 +132,7 @@ export default function AiAssistantDock() {
     </button> : null}
     <div>
       <p className="mb-1.5 text-xs font-semibold text-slate-500">Gợi ý</p>
-      <div className="flex flex-wrap gap-1.5">{QUICK_ASKS.map((item) => <button key={item} type="button" onClick={() => ask(item === "Giao việc nhanh" ? "Tôi muốn giao việc nhanh, hướng dẫn tôi cách nói một câu là đủ" : item)} className="rounded-full border border-orange-200 bg-orange-50 px-3 py-1.5 text-xs font-medium text-orange-900 hover:bg-orange-100">{item}</button>)}</div>
+      <div className="flex flex-wrap gap-1.5">{(scope === "self" ? SELF_QUICK_ASKS : QUICK_ASKS).map((item) => <button key={item} type="button" onClick={() => ask(item === "Giao việc nhanh" ? "Tôi muốn giao việc nhanh, hướng dẫn tôi cách nói một câu là đủ" : item)} className="rounded-full border border-orange-200 bg-orange-50 px-3 py-1.5 text-xs font-medium text-orange-900 hover:bg-orange-100">{item}</button>)}</div>
     </div>
   </div>;
 
@@ -136,7 +151,7 @@ export default function AiAssistantDock() {
       </div>
     </header>
     <div className="flex min-h-0 flex-1 flex-col p-3">
-      <AiAssistantChat address={address} compact intro={intro} />
+      <AiAssistantChat address={address} compact intro={intro} scope={scope} />
     </div>
   </aside>;
 }

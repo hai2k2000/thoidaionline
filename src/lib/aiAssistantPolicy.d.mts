@@ -24,8 +24,7 @@ export type TaskDraft = {
 };
 
 export declare const AI_ASSISTANT_DOCK_ROLES: readonly string[];
-export declare function showAiAssistantDock(roleCode: string | null | undefined, pathname: string | null | undefined): boolean;
-export declare function canUseAiAssistant(roleCode: string | null | undefined): boolean;
+export declare function showAiAssistantDock(roleCode: string | null | undefined, pathname: string | null | undefined, pilot?: boolean): boolean;
 export declare const AI_ASSISTANT_EXTRA_MODULES: Readonly<Record<string, readonly string[]>>;
 export declare function assistantModules(roleCode: string | null | undefined, baseModules: readonly string[] | null | undefined): string[];
 export declare function assistantAddress(fullName: string | null | undefined, gender: string | null | undefined): string;
@@ -44,3 +43,9 @@ export declare function validateTaskDraft(
   today: string,
 ): { ok: true; draft: TaskDraft } | { ok: false; error: string };
 export declare function draftToAssignPayload(draft: TaskDraft): Record<string, unknown>;
+
+export declare function canUseAiAssistant(roleCode: string | null | undefined, userId?: string | null, pilotUserIds?: readonly string[]): boolean;
+export declare function parsePilotUserIds(raw: string | null | undefined): string[];
+export declare function assistantScope(roleCode: string | null | undefined): "leader" | "self";
+export declare const AI_ASSISTANT_SELF_TOOLS: readonly string[];
+export declare const AI_ASSISTANT_SELF_PAGES: readonly string[];

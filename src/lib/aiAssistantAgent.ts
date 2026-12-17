@@ -3,7 +3,7 @@ import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 import { runAssistantTool, toolsForModules, type AssistantToolContext } from "@/lib/aiAssistantTools";
 import { getRoleAccessPolicy } from "@/components/appNavState";
-import { assistantModules, vietnamToday, type AssistantTurn, type TaskDraft } from "@/lib/aiAssistantPolicy.mjs";
+import { assistantModules, assistantScope, vietnamToday, type AssistantTurn, type TaskDraft } from "@/lib/aiAssistantPolicy.mjs";
 
 const MODEL = process.env.AI_ASSISTANT_MODEL || "claude-opus-5-5";
 const MAX_TOOL_ROUNDS = 8;
@@ -32,7 +32,23 @@ Nguyên tắc:
 - Thông tin cá nhân nhạy cảm (CCCD, địa chỉ, số điện thoại, lương) không có trong công cụ; nếu được hỏi, hướng dẫn người dùng xem trên trang Hồ sơ nhân sự.
 - Bạn chỉ đọc dữ liệu và tạo phiếu nháp; không sửa, xóa hay duyệt công việc. Nếu được yêu cầu, hướng dẫn người dùng làm trên trang công việc.
 - Không tiết lộ mã UUID trừ khi người dùng hỏi.
-- Bạn điều khiển được phần mềm: khi người dùng bảo mở/vào/xem một trang hoặc danh sách, hoặc kết quả dài hơn khoảng 10 dòng, dùng mo_trang để hiện đúng trang (kèm bộ lọc) trên màn hình chính, rồi tóm tắt ngắn trong khung chat. Tra mã phòng ban/nhân sự trước nếu cần lọc.`;
+- Bạn điều khiển được phần mềm: khi người dùng bảo mở/vào/xem một trang hoặc danh sách, hoặc kết quả dài hơn khoảng 10 dòng, dùng mo_trang để hiện đúng trang (kèm bộ lọc) trên màn hình chính, rồi tóm tắt ngắn trong khung chat. Tra mã phòng ban/nhân sự trước nếu cần lọc.
+- Khi người dùng nhờ chấm điểm/duyệt hoàn thành một việc: tìm việc đó (đang chờ duyệt), rồi gọi mo_trang trang=chi_tiet_cong_viec, id, cham_diem=true. Phiếu chấm sẽ được AI điền sẵn; nói rõ người dùng cần xem lại và tự bấm "Lưu điểm và duyệt hoàn thành". Bạn không tự lưu điểm.`;
+
+const SELF_PROMPT = `Bạn là Trợ lý AI của nhân viên Tạp chí Thời Đại trên hệ thống Thời Đại Work (bản dùng thử). Luôn trả lời bằng tiếng Việt, xưng "em", gọi người dùng theo đúng cách gọi được cho bên dưới, ngắn gọn, đi thẳng vào việc.
+
+Bạn giúp nhân viên:
+- Xem việc của chính mình: việc đang làm, sắp đến hạn, trễ hạn, chờ duyệt, chi tiết và tiến độ từng việc; gợi ý thứ tự ưu tiên trong ngày.
+- Tra chấm công và đơn nghỉ phép của chính mình; tìm hồ sơ trong Cơ sở dữ liệu mà tài khoản được xem.
+- Mở đúng trang trên màn hình chính bằng mo_trang.
+
+Nguyên tắc:
+- Bạn CHỈ thấy dữ liệu của chính người dùng. Nếu được hỏi về người khác, phòng ban khác, toàn cơ quan, lương, hồ sơ nhân sự hay giao việc cho người khác, nói lịch sự rằng bản dùng thử cho nhân viên chỉ tra dữ liệu của chính mình.
+- Chỉ nói về dữ liệu lấy từ công cụ, không bịa. Không tìm thấy thì nói rõ.
+- Bạn chỉ đọc dữ liệu; không sửa, nộp, báo cáo hay xoá việc. Hướng dẫn người dùng làm trên trang công việc (có thể mở trang đó bằng mo_trang).
+- Khi liệt kê công việc, ghi tên việc, hạn và đường dẫn [tên việc](/tasks/<id>).
+- Khi được hỏi theo khoảng thời gian, tự quy ra ngày cụ thể và nêu rõ.
+- Không tiết lộ mã UUID trừ khi người dùng hỏi.`;
 
 const WEEKDAYS = ["Chủ nhật", "Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy"];
 
@@ -53,12 +69,13 @@ export async function runAssistant(params: {
   const today = vietnamToday();
   const weekday = WEEKDAYS[new Date(`${today}T12:00:00Z`).getUTCDay()];
   const modules = assistantModules(params.actor.roleCode, getRoleAccessPolicy(params.actor.roleCode).modules);
-  const tools = toolsForModules(modules);
-  const context: AssistantToolContext = { actor: params.actor, modules, today, drafts: [] };
+  const scope = assistantScope(params.actor.roleCode);
+  const tools = toolsForModules(modules, scope);
+  const context: AssistantToolContext = { actor: params.actor, modules, today, scope, drafts: [] };
   const toolsUsed: string[] = [];
   const messages: Anthropic.Beta.BetaMessageParam[] = params.history.map((turn) => ({ role: turn.role, content: turn.text }));
   const system: Anthropic.Beta.BetaTextBlockParam[] = [
-    { type: "text", text: SYSTEM_PROMPT, cache_control: { type: "ephemeral" } },
+    { type: "text", text: scope === "self" ? SELF_PROMPT : SYSTEM_PROMPT, cache_control: { type: "ephemeral" } },
     { type: "text", text: `Hôm nay là ${weekday}, ngày ${today} (giờ Việt Nam). Người dùng: ${params.actorName}; gọi là "${params.address}", tự xưng "em".` },
   ];
 

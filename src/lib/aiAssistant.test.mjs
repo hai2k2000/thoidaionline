@@ -96,9 +96,9 @@ test("assistant wiring: role gate, confirmation step and navigation", () => {
   const nav = read("../components/phase2Navigation.ts");
   const appNavState = read("../components/appNavState.ts");
   assert.match(route, /requireMutationActor/);
-  assert.match(route, /canUseAiAssistant\(actor\.role_code\)/);
+  assert.match(route, /userCanUseAiAssistant\(actor\)/);
   assert.match(route, /normalizeHistory/);
-  assert.match(page, /canUseAiAssistant\(user\.role_code\)/);
+  assert.match(page, /userCanUseAiAssistant\(user\)/);
   assert.match(shell, /fetch\("\/api\/tasks\/assign"/);
   assert.doesNotMatch(tools, /\.insert\(|\.update\(|\.delete\(|\.rpc\(/, "assistant tools must stay read-only");
   assert.match(nav, /id: "assistant", href: "\/assistant"/);
@@ -188,7 +188,7 @@ test("right-hand assistant panel shrinks the page and shows a briefing without c
   const css = fs.readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
   assert.match(css, /html\.td-ai-panel-open body \{ padding-right: var\(--td-ai-panel-width, 400px\); \}/);
   const route = fs.readFileSync(new URL("../app/api/assistant/briefing/route.ts", import.meta.url), "utf8");
-  assert.match(route, /canUseAiAssistant\(user\.role_code\)/);
+  assert.match(route, /userCanUseAiAssistant\(user\)/);
   assert.doesNotMatch(route, /runAssistant/);
 });
 
@@ -205,4 +205,39 @@ test("assistant can open pages on the main screen with safe internal links and f
   assert.equal(isSafeAssistantHref("//evil.example"), false);
   assert.equal(isSafeAssistantHref("https://evil.example"), false);
   assert.equal(isSafeAssistantHref("/\\evil"), false);
+});
+
+test("AI chấm điểm: chuẩn hoá gợi ý và mở phiếu chấm", async () => {
+  const { normalizeScoreSuggestion } = await import("./aiTaskScoringPolicy.mjs");
+  const out = normalizeScoreSuggestion({ requirements: [{ index: 0, achieved: true, reason: "Có bài" }, { index: 2, achieved: "yes" }, { index: 9, achieved: true }], collaborationScore: 13, initiativeScore: 99, note: " Tốt ", confidence: "xx" }, 3);
+  assert.deepEqual(out.requirements.map((item) => item.achieved), [true, false, false]);
+  assert.equal(out.requirementScore, 20);
+  assert.equal(out.collaborationScore, 15);
+  assert.equal(out.initiativeScore, 20);
+  assert.equal(out.note, "Tốt");
+  assert.equal(out.confidence, "trung_binh");
+  assert.equal(normalizeScoreSuggestion({ requirementScore: 75 }, 0).requirementScore, 60);
+  assert.equal(normalizeScoreSuggestion(null, 2).collaborationScore, 10);
+  const { buildAssistantNavigation: nav2 } = await import("./aiAssistantPolicy.mjs");
+  const nav = nav2({ trang: "chi_tiet_cong_viec", id: "11111111-1111-4111-8111-111111111111", cham_diem: true });
+  assert.equal(nav.href, "/tasks/11111111-1111-4111-8111-111111111111?aiScore=1");
+});
+
+test("Trợ lý AI cho nhân viên dùng thử: chỉ tài khoản trong danh sách, chế độ cá nhân", async () => {
+  const policy = await import("./aiAssistantPolicy.mjs");
+  const id = "AAAAAAAA-1111-4111-8111-111111111111";
+  const pilots = policy.parsePilotUserIds(` ${id}, khong-hop-le ;bbbbbbbb-2222-4222-8222-222222222222`);
+  assert.deepEqual(pilots, [id.toLowerCase(), "bbbbbbbb-2222-4222-8222-222222222222"]);
+  assert.equal(policy.canUseAiAssistant("nhan_vien", id, pilots), true);
+  assert.equal(policy.canUseAiAssistant("nhan_vien", "cccccccc-3333-4333-8333-333333333333", pilots), false);
+  assert.equal(policy.canUseAiAssistant("nhan_vien"), false);
+  assert.equal(policy.canUseAiAssistant("tong_bien_tap"), true);
+  assert.equal(policy.assistantScope("nhan_vien"), "self");
+  assert.equal(policy.assistantScope("admin"), "leader");
+  assert.equal(policy.showAiAssistantDock("nhan_vien", "/tasks"), false);
+  assert.equal(policy.showAiAssistantDock("nhan_vien", "/tasks", true), true);
+  for (const tool of ["tao_phieu_giao_viec", "ho_so_nhan_su", "khoi_luong_viec", "tong_hop_danh_gia", "tim_nhan_su", "tra_tai_lieu"]) {
+    assert.equal(policy.AI_ASSISTANT_SELF_TOOLS.includes(tool), false, tool);
+  }
+  assert.equal(policy.AI_ASSISTANT_SELF_PAGES.includes("nhan_su"), false);
 });

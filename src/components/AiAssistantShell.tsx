@@ -13,6 +13,13 @@ type Assigner = { id: string; label: string };
 type DraftState = TaskDraft & { onBehalfOfId?: string; key: string; status: "draft" | "sending" | "assigned" | "dismissed"; taskId?: string; error?: string };
 type ChatMessage = { id: string; role: "user" | "assistant"; text: string; drafts?: DraftState[]; failed?: boolean; navigation?: AssistantNavigation };
 
+const SELF_SUGGESTIONS = [
+  "Hôm nay tôi cần làm gì trước?",
+  "Việc nào của tôi sắp đến hạn?",
+  "Chấm công tháng này của tôi",
+  "Mở danh sách việc của tôi",
+];
+
 const SUGGESTIONS = [
   "Tóm tắt tình hình công việc hôm nay",
   "Những việc nào đang trễ hạn?",
@@ -38,21 +45,21 @@ function loadStoredMessages(): ChatMessage[] {
   }
 }
 
-export default function AiAssistantShell({ userLabel, address = "anh/chị", isAdmin = false }: { userLabel: string; address?: string; isAdmin?: boolean }) {
+export default function AiAssistantShell({ userLabel, address = "anh/chị", isAdmin = false, scope = "leader" }: { userLabel: string; address?: string; isAdmin?: boolean; scope?: "leader" | "self" }) {
   const router = useRouter();
   const { logout } = useAuth();
   return <div className="min-h-screen bg-slate-50 px-3 py-4 text-slate-900 sm:px-4 lg:px-6">
     <div className="mx-auto flex w-full max-w-[1500px] flex-col gap-3 lg:flex-row lg:gap-4">
       <AppNav currentPath="/assistant" userLabel={userLabel} onLogout={() => { logout(); router.replace("/login"); }} />
       <main className="flex min-w-0 flex-1 flex-col gap-3">
-        <AiAssistantChat address={address} isAdmin={isAdmin} />
+        <AiAssistantChat address={address} isAdmin={isAdmin} scope={scope} />
       </main>
     </div>
   </div>;
 }
 
 /** Khung chat dùng chung cho trang Trợ lý AI và ô trợ lý ở góc màn hình. Lịch sử giữ trong phiên trình duyệt. */
-export function AiAssistantChat({ address = "anh/chị", isAdmin = false, compact = false, intro }: { address?: string; isAdmin?: boolean; compact?: boolean; intro?: (ask: (text: string) => void) => ReactNode }) {
+export function AiAssistantChat({ address = "anh/chị", isAdmin = false, compact = false, intro, scope = "leader" }: { address?: string; isAdmin?: boolean; compact?: boolean; intro?: (ask: (text: string) => void) => ReactNode; scope?: "leader" | "self" }) {
   const { notify } = useActionFeedback();
   const router = useRouter();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -170,8 +177,8 @@ export function AiAssistantChat({ address = "anh/chị", isAdmin = false, compac
         <section aria-live="polite" className={compact ? "flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-1" : "flex min-h-[50vh] flex-1 flex-col gap-3 rounded-2xl border bg-white p-3 shadow-sm sm:p-4"}>
           {messages.length === 0 && intro ? intro((text) => void send(text)) : messages.length === 0 ? <div className="m-auto max-w-xl text-center">
             <p className="font-semibold text-slate-800">Chào {address}, em có thể giúp gì cho {address} hôm nay?</p>
-            <p className="mt-1 text-sm text-slate-500">Ví dụ: “Giao Lan viết bài phỏng vấn ông X, hạn thứ Sáu, ưu tiên cao”.</p>
-            <div className={`mt-4 grid gap-2 ${compact ? "" : "sm:grid-cols-2"}`}>{SUGGESTIONS.map((item) => <button key={item} type="button" onClick={() => void send(item)} className="rounded-xl border border-orange-200 bg-orange-50 px-3 py-2 text-left text-sm font-medium text-orange-900 hover:bg-orange-100">{item}</button>)}</div>
+            <p className="mt-1 text-sm text-slate-500">{scope === "self" ? "Ví dụ: “Việc nào của tôi trễ hạn?”" : "Ví dụ: “Giao Lan viết bài phỏng vấn ông X, hạn thứ Sáu, ưu tiên cao”."}</p>
+            <div className={`mt-4 grid gap-2 ${compact ? "" : "sm:grid-cols-2"}`}>{(scope === "self" ? SELF_SUGGESTIONS : SUGGESTIONS).map((item) => <button key={item} type="button" onClick={() => void send(item)} className="rounded-xl border border-orange-200 bg-orange-50 px-3 py-2 text-left text-sm font-medium text-orange-900 hover:bg-orange-100">{item}</button>)}</div>
           </div> : messages.map((message) => <div key={message.id} className={`flex flex-col gap-2 ${message.role === "user" ? "items-end" : "items-start"}`}>
             <div className={`max-w-[92%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed sm:max-w-[80%] ${message.role === "user" ? "bg-orange-700 text-white" : message.failed ? "border border-red-200 bg-red-50 text-red-800" : "bg-slate-100 text-slate-900"}`}>
               {message.role === "user" ? <p className="whitespace-pre-wrap">{message.text}</p> : <RichText text={message.text} />}
@@ -185,7 +192,7 @@ export function AiAssistantChat({ address = "anh/chị", isAdmin = false, compac
 
         <form onSubmit={submit} className={compact ? "flex gap-2 border-t pt-2" : "sticky bottom-2 flex gap-2 rounded-2xl border bg-white p-2 shadow-sm"}>
           <label className="sr-only" htmlFor={compact ? "assistant-dock-input" : "assistant-input"}>Nội dung hỏi trợ lý</label>
-          <textarea id={compact ? "assistant-dock-input" : "assistant-input"} value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void send(input); } }} rows={2} maxLength={4000} placeholder="Nhập câu hỏi hoặc yêu cầu giao việc… (Enter để gửi, Shift+Enter xuống dòng)" className="min-h-[44px] flex-1 resize-none rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-orange-400 focus:outline-none" />
+          <textarea id={compact ? "assistant-dock-input" : "assistant-input"} value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void send(input); } }} rows={2} maxLength={4000} placeholder={scope === "self" ? "Hỏi về việc, chấm công của bạn… (Enter để gửi)" : "Nhập câu hỏi hoặc yêu cầu giao việc… (Enter để gửi, Shift+Enter xuống dòng)"} className="min-h-[44px] flex-1 resize-none rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-orange-400 focus:outline-none" />
           <button disabled={busy || !input.trim()} className="self-end rounded-xl bg-orange-700 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">Gửi</button>
         </form>
   </div>;

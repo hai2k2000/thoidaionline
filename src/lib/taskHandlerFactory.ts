@@ -66,6 +66,10 @@ type Dependencies = {
   newUuid: () => string;
   uploadPrivateAttachment: (path: string, data: ArrayBuffer, mimeType: string) => Promise<{ ok: true } | { ok: false; error: { code?: string | null } }>;
   removePrivateAttachment: (path: string) => Promise<void>;
+  suggestCompletionScore?: (taskId: string, actorId: string) => Promise<
+    | { ok: true; suggestion: unknown }
+    | { ok: false; code: "not_configured" | "not_found" | "refused" | "upstream_error" }
+  >;
   downloadPrivateAttachment: (path: string, range?: string) => Promise<{ ok: true; data: Blob } | { ok: false; error: { code?: string | null } }>;
 };
 
@@ -285,6 +289,19 @@ export function createTaskApplication(deps: Dependencies) {
       const taskId = await authorizeMutation(guarded.actor, taskIdValue, "evaluate");
       if (taskId instanceof Response) return taskId;
       return deps.error("service_unavailable", 503);
+    },
+
+    /** AI chỉ gợi ý điểm; người duyệt tự xem và bấm lưu qua review-completion. */
+    async suggestCompletionScore(_request: Request, taskIdValue: unknown) {
+      const guard = await deps.mutationActor();
+      if (!guard.ok) return guard.response;
+      const taskId = await authorizeMutation(guard.actor, taskIdValue, "review");
+      if (taskId instanceof Response) return taskId;
+      if (!deps.suggestCompletionScore) return deps.error("service_unavailable", 503);
+      const result = await deps.suggestCompletionScore(taskId, guard.actor.id);
+      if (result.ok) return deps.json({ suggestion: result.suggestion });
+      if (result.code === "not_found") return deps.error("not_found", 404);
+      return deps.json({ error: { code: `ai_${result.code}` } }, result.code === "not_configured" ? 503 : 502);
     },
 
     async submitAssignedCompletion(_request: Request, taskIdValue: unknown) {

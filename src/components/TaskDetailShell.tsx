@@ -8,7 +8,7 @@ import ProjectBadge from "@/components/ProjectBadge";
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import AppNav from "@/components/AppNav";
 import { useAuth } from "@/lib/auth";
 import type { TaskDetailDto } from "@/lib/taskContracts";
@@ -82,6 +82,35 @@ export default function TaskDetailShell({ returnTo, departmentPlanLinked, task, 
   const [collaborationScore, setCollaborationScore] = useState(5);
   const [initiativeScore, setInitiativeScore] = useState(5);
   const [scoreNote, setScoreNote] = useState("");
+  const [aiScoring, setAiScoring] = useState(false);
+  const [aiScore, setAiScore] = useState<{ reasons: string[]; basis: string; confidence: string } | null>(null);
+  const suggestScore = useCallback(async () => {
+    setAiScoring(true); setMessage("");
+    try {
+      const response = await fetch(`/api/tasks/${task.id}/ai-score`, { method: "POST" });
+      if (!response.ok) throw new Error(await responseErrorMessage(response, "AI chưa chấm được, anh/chị chấm thủ công giúp."));
+      const { suggestion } = await response.json() as { suggestion: { requirements: { index: number; achieved: boolean; reason: string }[]; requirementScore: number; collaborationScore: number; initiativeScore: number; note: string; basis: string; confidence: string } };
+      setRequirementResults(requirements.map((_, index) => suggestion.requirements.find((item) => item.index === index)?.achieved === true));
+      setRequirementScore(suggestion.requirementScore);
+      setCollaborationScore(suggestion.collaborationScore);
+      setInitiativeScore(suggestion.initiativeScore);
+      setScoreNote(suggestion.note);
+      setAiScore({ reasons: requirements.map((_, index) => suggestion.requirements.find((item) => item.index === index)?.reason ?? ""), basis: suggestion.basis, confidence: suggestion.confidence });
+      notify("success", "AI đã điền gợi ý. Vui lòng xem lại trước khi lưu.");
+      document.getElementById("task-scoring-form")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    } catch (error) {
+      const text = errorMessage(error, "AI chưa chấm được."); notify("error", text); setMessage(text);
+    } finally { setAiScoring(false); }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [task.id, task.evaluation_criteria]);
+  const autoScored = useRef(false);
+  useEffect(() => {
+    if (autoScored.current || projectTask || !capabilities.review || task.status !== "pending_review") return;
+    if (new URLSearchParams(window.location.search).get("aiScore") !== "1") return;
+    autoScored.current = true;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-off AI fill when opened from the assistant (?aiScore=1).
+    void suggestScore();
+  }, [projectTask, capabilities.review, task.status, suggestScore]);
   const request = async (path: string, init: RequestInit) => {
     setBusy(true); setMessage("");
     try {
@@ -201,7 +230,7 @@ export default function TaskDetailShell({ returnTo, departmentPlanLinked, task, 
               {task.journalism && capabilities.journalismMetadataUpdate ? <JournalismMetadataEditor journalism={task.journalism} taskId={task.id} workKinds={journalismWorkKinds} workKindsLoadFailed={journalismWorkKindsLoadFailed} /> : null}
               {task.journalism && capabilities.journalismPublicationManage ? <JournalismPublicationControls journalism={task.journalism} taskId={task.id} /> : null}
 
-              {!projectTask && capabilities.review ? <Section title="Chấm điểm hoàn thành"><p className="mb-3 text-sm text-slate-600">Cơ cấu điểm: đáp ứng yêu cầu 60 điểm · thái độ và phối hợp 20 điểm · chủ động và trách nhiệm 20 điểm.</p>{task.status === "pending_review" ? <form id="task-scoring-form" onSubmit={submitScoreAndApprove} className="grid gap-4"><fieldset className="grid gap-2"><legend className="font-semibold">1. Mức độ đáp ứng yêu cầu · tối đa 60 điểm</legend>{requirements.length ? requirements.map((item, index) => <label key={index} className="flex items-start gap-2 rounded-lg border p-3"><input type="checkbox" checked={requirementResults[index]} onChange={(event) => { const next = requirementResults.map((value, itemIndex) => itemIndex === index ? event.target.checked : value); setRequirementResults(next); setRequirementScore(Number((next.filter(Boolean).length * 60 / requirements.length).toFixed(2))); }} className="mt-1" /><span>{item}</span></label>) : <p className="rounded-lg bg-slate-50 p-3 text-sm text-slate-600">Công việc không có yêu cầu chi tiết; nhập điểm đáp ứng thủ công.</p>}</fieldset><label className="grid gap-1 text-sm font-semibold">Điểm đáp ứng yêu cầu · tự động tính, có thể điều chỉnh<input type="number" min={0} max={60} step={0.01} required value={requirementScore} onChange={(event) => setRequirementScore(Number(event.target.value))} className="rounded border p-2 font-normal" /></label><ScoreField label="2. Thái độ chuyên nghiệp và năng lực phối hợp" value={collaborationScore} onChange={setCollaborationScore} /><ScoreField label="3. Tinh thần chủ động, tiên phong và trách nhiệm" value={initiativeScore} onChange={setInitiativeScore} /><label className="grid gap-1 text-sm font-semibold">Nhận xét<textarea value={scoreNote} onChange={(event) => setScoreNote(event.target.value)} maxLength={2000} className="min-h-20 rounded border p-2 font-normal" /></label><p className="font-bold text-emerald-800">Tổng điểm dự kiến: {(requirementScore + collaborationScore + initiativeScore).toFixed(2)}/100</p><button disabled={busy} className="rounded bg-emerald-700 px-4 py-2 font-semibold text-white sm:justify-self-start">Lưu điểm và duyệt hoàn thành</button></form> : <p className="rounded-lg bg-slate-50 p-3 text-sm text-slate-600">Chấm điểm sẽ mở khi người thực hiện gửi công việc để duyệt.</p>}</Section> : null}
+              {!projectTask && capabilities.review ? <Section title="Chấm điểm hoàn thành"><p className="mb-3 text-sm text-slate-600">Cơ cấu điểm: đáp ứng yêu cầu 60 điểm · thái độ và phối hợp 20 điểm · chủ động và trách nhiệm 20 điểm.</p>{task.status === "pending_review" ? <div className="mb-3 flex flex-wrap items-center gap-2"><button type="button" onClick={() => void suggestScore()} disabled={aiScoring || busy} className="rounded-full bg-gradient-to-r from-indigo-600 to-violet-600 px-4 py-2 text-sm font-semibold text-white shadow-sm disabled:opacity-60">{aiScoring ? "AI đang đọc công việc..." : "✦ AI chấm gợi ý"}</button><span className="text-xs text-slate-500">AI đọc báo cáo, trao đổi rồi điền sẵn phiếu. Anh/chị xem lại và tự bấm lưu.</span></div> : null}{aiScore ? <div className="mb-3 rounded-lg border border-violet-200 bg-violet-50 p-3 text-sm text-violet-900"><p className="font-semibold">Điểm dưới đây là gợi ý của AI (độ tin cậy: {aiScore.confidence === "cao" ? "cao" : aiScore.confidence === "thap" ? "thấp" : "trung bình"}). Vui lòng kiểm tra trước khi lưu.</p>{aiScore.basis ? <p className="mt-1">{aiScore.basis}</p> : null}</div> : null}{task.status === "pending_review" ? <form id="task-scoring-form" onSubmit={submitScoreAndApprove} className="grid gap-4"><fieldset className="grid gap-2"><legend className="font-semibold">1. Mức độ đáp ứng yêu cầu · tối đa 60 điểm</legend>{requirements.length ? requirements.map((item, index) => <label key={index} className="flex items-start gap-2 rounded-lg border p-3"><input type="checkbox" checked={requirementResults[index]} onChange={(event) => { const next = requirementResults.map((value, itemIndex) => itemIndex === index ? event.target.checked : value); setRequirementResults(next); setRequirementScore(Number((next.filter(Boolean).length * 60 / requirements.length).toFixed(2))); }} className="mt-1" /><span>{item}{aiScore?.reasons[index] ? <span className="mt-1 block text-xs text-violet-700">AI: {aiScore.reasons[index]}</span> : null}</span></label>) : <p className="rounded-lg bg-slate-50 p-3 text-sm text-slate-600">Công việc không có yêu cầu chi tiết; nhập điểm đáp ứng thủ công.</p>}</fieldset><label className="grid gap-1 text-sm font-semibold">Điểm đáp ứng yêu cầu · tự động tính, có thể điều chỉnh<input type="number" min={0} max={60} step={0.01} required value={requirementScore} onChange={(event) => setRequirementScore(Number(event.target.value))} className="rounded border p-2 font-normal" /></label><ScoreField label="2. Thái độ chuyên nghiệp và năng lực phối hợp" value={collaborationScore} onChange={setCollaborationScore} /><ScoreField label="3. Tinh thần chủ động, tiên phong và trách nhiệm" value={initiativeScore} onChange={setInitiativeScore} /><label className="grid gap-1 text-sm font-semibold">Nhận xét<textarea value={scoreNote} onChange={(event) => setScoreNote(event.target.value)} maxLength={2000} className="min-h-20 rounded border p-2 font-normal" /></label><p className="font-bold text-emerald-800">Tổng điểm dự kiến: {(requirementScore + collaborationScore + initiativeScore).toFixed(2)}/100</p><button disabled={busy} className="rounded bg-emerald-700 px-4 py-2 font-semibold text-white sm:justify-self-start">Lưu điểm và duyệt hoàn thành</button></form> : <p className="rounded-lg bg-slate-50 p-3 text-sm text-slate-600">Chấm điểm sẽ mở khi người thực hiện gửi công việc để duyệt.</p>}</Section> : null}
               {!projectTask && task.completion_score ? <Section title="Kết quả chấm điểm"><div className="grid gap-2 sm:grid-cols-4"><Item label="Đáp ứng yêu cầu" value={`${task.completion_score.requirement_score}/60`} /><Item label="Thái độ & phối hợp" value={`${task.completion_score.collaboration_score}/20`} /><Item label="Chủ động & trách nhiệm" value={`${task.completion_score.initiative_score}/20`} /><Item label="Tổng điểm" value={`${task.completion_score.total_score}/100`} /></div>{task.completion_score.note ? <p className="mt-3 whitespace-pre-wrap text-sm">{task.completion_score.note}</p> : null}</Section> : null}
 
             </section>

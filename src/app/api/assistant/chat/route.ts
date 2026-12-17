@@ -1,7 +1,8 @@
 import { loadAssistantAddress } from "@/lib/aiAssistantAddress";
 import { apiError, apiJson, requireMutationActor } from "@/lib/serverApi";
 import { runAssistant } from "@/lib/aiAssistantAgent";
-import { canUseAiAssistant, normalizeHistory } from "@/lib/aiAssistantPolicy.mjs";
+import { normalizeHistory } from "@/lib/aiAssistantPolicy.mjs";
+import { userCanUseAiAssistant } from "@/lib/aiAssistantAccess";
 import { serverSupabase } from "@/lib/serverSupabase";
 import { getSessionUser } from "@/lib/serverSession";
 
@@ -22,7 +23,7 @@ function consume(userId: string) {
 export async function GET() {
   const user = await getSessionUser();
   if (!user) return apiError("unauthenticated", 401);
-  if (!canUseAiAssistant(user.role_code)) return apiError("forbidden", 403);
+  if (!userCanUseAiAssistant(user)) return apiError("forbidden", 403);
   return apiJson({ address: await loadAssistantAddress(user.id, user.full_name) });
 }
 
@@ -30,7 +31,7 @@ export async function POST(request: Request) {
   const guard = await requireMutationActor();
   if (!guard.ok) return guard.response;
   const actor = guard.actor;
-  if (!canUseAiAssistant(actor.role_code)) return apiError("forbidden", 403);
+  if (!userCanUseAiAssistant(actor)) return apiError("forbidden", 403);
 
   const body = await request.json().catch(() => null) as { messages?: unknown } | null;
   const history = normalizeHistory(body?.messages);
