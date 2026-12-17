@@ -367,3 +367,24 @@ test("assistant estimates cost per question and applies daily limits and the mon
   assert.match(route, /cost_usd: meter\.costUsd/);
   assert.doesNotMatch(route, /new Map<string, \{ day: string; count: number \}>/);
 });
+
+test("assistant keeps a private memory per account and refuses sensitive notes", async () => {
+  const { validateMemoryNote, AI_ASSISTANT_SELF_TOOLS, AI_ASSISTANT_MAX_MEMORIES } = await import("./aiAssistantPolicy.mjs");
+  assert.deepEqual(validateMemoryNote("  Thích báo cáo   dạng bảng "), { ok: true, content: "Thích báo cáo dạng bảng" });
+  assert.equal(validateMemoryNote("ab").ok, false);
+  assert.equal(validateMemoryNote("x".repeat(301)).ok, false);
+  assert.equal(validateMemoryNote("Số điện thoại 0902 143 083").ok, false);
+  assert.equal(validateMemoryNote("CCCD 001234567890").ok, false);
+  assert.equal(validateMemoryNote("Mật khẩu là abc").ok, false);
+  assert.equal(AI_ASSISTANT_MAX_MEMORIES, 30);
+  assert.ok(AI_ASSISTANT_SELF_TOOLS.includes("ghi_nho") && AI_ASSISTANT_SELF_TOOLS.includes("quen_ghi_nho"));
+  const fs = await import("node:fs");
+  const memory = fs.readFileSync(new URL("./aiAssistantMemory.ts", import.meta.url), "utf8");
+  assert.match(memory, /\.delete\(\)\.eq\("id", id\)\.eq\("user_id", userId\)/);
+  const tools = fs.readFileSync(new URL("./aiAssistantTools.ts", import.meta.url), "utf8");
+  assert.match(tools, /addMemory\(context\.actor\.id/);
+  assert.match(tools, /removeMemory\(context\.actor\.id/);
+  const agent = fs.readFileSync(new URL("./aiAssistantAgent.ts", import.meta.url), "utf8");
+  assert.match(agent, /memoryPromptBlock\(await listMemories\(params\.actor\.id\)\)/);
+  assert.equal(agent.match(/Bộ nhớ riêng: bên dưới có phần/g)?.length, 2);
+});

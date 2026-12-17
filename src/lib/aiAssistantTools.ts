@@ -9,6 +9,7 @@ import { listVisibleDatabaseRecords } from "@/lib/databaseManagement/repository"
 import { presentStatus } from "@/lib/databaseManagement/recordsListPresentation.mjs";
 import { serverSupabase } from "@/lib/serverSupabase";
 import { taskAssignmentRepository } from "@/lib/taskAssignmentRepository";
+import { addMemory, removeMemory } from "@/lib/aiAssistantMemory";
 import {
   addDays,
   isDateString,
@@ -174,6 +175,20 @@ export const assistantTools: Anthropic.Beta.BetaTool[] = [
   },
 ];
 
+/** Bộ nhớ riêng của người dùng: thói quen, cách làm việc, yêu cầu riêng. Luôn chỉ của chính người đang hỏi. */
+const memoryTools: Anthropic.Beta.BetaTool[] = [
+  {
+    name: "ghi_nho",
+    description: "Lưu một ghi nhớ lâu dài về CHÍNH người dùng để các cuộc trò chuyện sau dùng lại: thói quen, cách muốn nhận báo cáo, cách xưng hô, người hay giao việc, hạn quen dùng, yêu cầu riêng. Chỉ một ý ngắn gọn, viết ở ngôi thứ ba (ví dụ: Thích báo cáo dạng bảng, ngắn). Không lưu thông tin nhạy cảm (sức khoẻ, gia đình, tài chính, số giấy tờ, số điện thoại, mật khẩu) hay việc chỉ dùng một lần.",
+    input_schema: object({ noi_dung: { type: "string", description: "Ghi nhớ, tối đa 300 ký tự." } }, ["noi_dung"]),
+  },
+  {
+    name: "quen_ghi_nho",
+    description: "Xoá một ghi nhớ không còn đúng hoặc khi người dùng bảo quên đi. Dùng id trong phần Bộ nhớ về người dùng.",
+    input_schema: object({ id: uuid }, ["id"]),
+  },
+];
+
 const navigationTools: Anthropic.Beta.BetaTool[] = [
   {
     name: "mo_trang",
@@ -302,9 +317,10 @@ const assetTools: Anthropic.Beta.BetaTool[] = [
 export function toolsForModules(modules: readonly string[], scope: "leader" | "self" = "leader", canQuickReport = false) {
   const quick = canQuickReport ? quickReportTools : [];
   if (scope === "self") {
-    return [...assistantTools, ...quick, ...selfServiceTools, ...taskReportTools, ...navigationTools, ...databaseTools].filter((tool) => AI_ASSISTANT_SELF_TOOLS.includes(tool.name));
+    return [...memoryTools, ...assistantTools, ...quick, ...selfServiceTools, ...taskReportTools, ...navigationTools, ...databaseTools].filter((tool) => AI_ASSISTANT_SELF_TOOLS.includes(tool.name));
   }
   return [
+    ...memoryTools,
     ...quick,
     ...selfServiceTools,
     ...taskReportTools,
@@ -896,6 +912,16 @@ export async function runAssistantTool(name: string, rawInput: unknown, context:
         return await taskDetail(input);
       case "tong_hop_danh_gia":
         return await evaluationSummary(input, context);
+      case "ghi_nho": {
+        const result = await addMemory(context.actor.id, (input as { noi_dung?: unknown }).noi_dung, "ai");
+        if (!result.ok) return failure(result.error);
+        return json({ ket_qua: "Đã ghi nhớ. Nói ngắn với người dùng là em đã ghi nhớ điều này.", ghi_nho: result.memory });
+      }
+      case "quen_ghi_nho": {
+        const id = str((input as { id?: unknown }).id);
+        if (!id || !/^[0-9a-f-]{36}$/i.test(id)) return failure("Thiếu id ghi nhớ.");
+        return await removeMemory(context.actor.id, id) ? json({ ket_qua: "Đã xoá ghi nhớ." }) : failure("Không tìm thấy ghi nhớ này.");
+      }
       case "mo_trang": {
         const result = buildAssistantNavigation(input);
         if (!result.ok) return failure(result.error);
