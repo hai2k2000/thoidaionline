@@ -53,3 +53,14 @@ export declare const AI_ASSISTANT_SELF_PAGES: readonly string[];
 export type QuickReportDraftRow = { title: string; category: string; startDate: string; completionDate: string | null; status: "in_progress" | "done"; notes: string };
 export type QuickReportDraft = { rows: QuickReportDraftRow[] };
 export declare function validateQuickReportDraft(input: unknown, today: string): { ok: true; draft: QuickReportDraft } | { ok: false; error: string };
+
+export type WeeklyReportContent = {
+  period: { start: string; end: string };
+  nextPeriod: { start: string; end: string };
+  currentRows: { title: string; result: string; note: string }[];
+  nextRows: { title: string }[];
+  externalWork: string;
+  leave: string;
+  difficulties: string;
+};
+export declare function normalizeWeeklyReportContent(input: unknown): { ok: true; content: WeeklyReportContent } | { ok: false; error: string };

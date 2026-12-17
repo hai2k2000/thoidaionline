@@ -37,7 +37,7 @@ export function assistantScope(roleCode) {
 }
 
 /** Công cụ được dùng ở chế độ cá nhân (nhân viên dùng thử). */
-export const AI_ASSISTANT_SELF_TOOLS = Object.freeze(["bao_viec_phat_sinh", "xem_cong_viec", "chi_tiet_cong_viec", "tra_cham_cong", "tra_nghi_phep", "tra_co_so_du_lieu", "mo_trang"]);
+export const AI_ASSISTANT_SELF_TOOLS = Object.freeze(["soan_bao_cao_tuan", "bao_viec_phat_sinh", "xem_cong_viec", "chi_tiet_cong_viec", "tra_cham_cong", "tra_nghi_phep", "tra_co_so_du_lieu", "mo_trang"]);
 /** Trang nhân viên được nhờ mở (không có trang chỉ dành cho lãnh đạo). */
 export const AI_ASSISTANT_SELF_PAGES = Object.freeze(["bao_viec_phat_sinh", "tong_quan", "danh_sach_cong_viec", "bao_cao_cong_viec", "cham_cong", "lich_lam_viec", "lich_truc", "lam_viec_online", "thong_bao", "co_so_du_lieu", "chi_tiet_cong_viec", "chi_tiet_ho_so"]);
 
@@ -297,4 +297,38 @@ export function validateQuickReportDraft(input, today) {
     }
   }
   return { ok: true, draft: { rows } };
+}
+
+const clip = (value, max) => (typeof value === "string" ? value.normalize("NFC").trim().slice(0, max) : "");
+const isoDay = (value) => typeof value === "string" && DATE_PATTERN.test(value);
+
+/**
+ * Nội dung báo cáo tuần (mẫu "Kế hoạch công tác tuần") do trợ lý soạn hoặc người dùng sửa.
+ * Không ghi vào hệ thống; chỉ dùng để xuất file Word.
+ */
+export function normalizeWeeklyReportContent(input) {
+  const source = input && typeof input === "object" ? input : {};
+  const period = (value) => (value && isoDay(value.start) && isoDay(value.end) && value.start <= value.end ? { start: value.start, end: value.end } : null);
+  const current = period(source.period);
+  const next = period(source.nextPeriod);
+  if (!current || !next) return { ok: false, error: "Thiếu khoảng thời gian báo cáo." };
+  const rows = (Array.isArray(source.currentRows) ? source.currentRows : []).slice(0, 30)
+    .map((row) => ({ title: clip(row?.title, 500), result: clip(row?.result, 2000), note: clip(row?.note, 1000) }))
+    .filter((row) => row.title);
+  const nextRows = (Array.isArray(source.nextRows) ? source.nextRows : []).slice(0, 30)
+    .map((row) => ({ title: clip(typeof row === "string" ? row : row?.title, 500) }))
+    .filter((row) => row.title);
+  if (!rows.length && !nextRows.length) return { ok: false, error: "Báo cáo cần ít nhất một việc hoặc một kế hoạch." };
+  return {
+    ok: true,
+    content: {
+      period: current,
+      nextPeriod: next,
+      currentRows: rows,
+      nextRows,
+      externalWork: clip(source.externalWork, 1000),
+      leave: clip(source.leave, 1000),
+      difficulties: clip(source.difficulties, 3000),
+    },
+  };
 }

@@ -7,18 +7,20 @@ import AppNav from "@/components/AppNav";
 import { useAuth } from "@/lib/auth";
 import { useActionFeedback } from "@/components/ActionFeedbackProvider";
 import { responseErrorMessage } from "@/lib/actionFeedback";
-import { draftToAssignPayload, isSafeAssistantHref, type AssistantNavigation, type QuickReportDraft, type QuickReportDraftRow, type TaskDraft } from "@/lib/aiAssistantPolicy.mjs";
+import { draftToAssignPayload, isSafeAssistantHref, type AssistantNavigation, type QuickReportDraft, type QuickReportDraftRow, type TaskDraft, type WeeklyReportContent } from "@/lib/aiAssistantPolicy.mjs";
 
 type Assigner = { id: string; label: string };
 type DraftState = TaskDraft & { onBehalfOfId?: string; key: string; status: "draft" | "sending" | "assigned" | "dismissed"; taskId?: string; error?: string };
 type QuickState = QuickReportDraft & { key: string; requestId: string; status: "draft" | "sending" | "saved" | "dismissed"; error?: string };
-type ChatMessage = { id: string; role: "user" | "assistant"; text: string; drafts?: DraftState[]; quickReports?: QuickState[]; failed?: boolean; navigation?: AssistantNavigation };
+type WeeklyState = WeeklyReportContent & { key: string; status: "draft" | "sending"; error?: string; downloaded?: boolean };
+type ChatMessage = { id: string; role: "user" | "assistant"; text: string; drafts?: DraftState[]; quickReports?: QuickState[]; weeklyReports?: WeeklyState[]; failed?: boolean; navigation?: AssistantNavigation };
 
 const QUICK_CATEGORIES: [string, string][] = [["computer", "CNTT / Máy tính"], ["network", "Mạng / Internet"], ["printer_device", "Máy in / Thiết bị"], ["facilities", "Điện / Cơ sở vật chất"], ["official_document", "Công văn"], ["administration", "Hành chính"], ["other", "Khác"]];
 
 const SELF_SUGGESTIONS = [
   "Hôm nay tôi cần làm gì trước?",
   "Báo việc phát sinh hôm nay",
+  "Làm báo cáo tuần của tôi",
   "Chấm công tháng này của tôi",
   "Mở danh sách việc của tôi",
 ];
@@ -45,7 +47,7 @@ function loadStoredMessages(key: string): ChatMessage[] {
     const raw = window.sessionStorage.getItem(key);
     const parsed = raw ? JSON.parse(raw) as ChatMessage[] : [];
     // A draft that was mid-send when the page changed goes back to draft so it can be resent.
-    return Array.isArray(parsed) ? parsed.map((message) => ({ ...message, drafts: message.drafts?.map((draft) => draft.status === "sending" ? { ...draft, status: "draft" as const } : draft), quickReports: message.quickReports?.map((draft) => draft.status === "sending" ? { ...draft, status: "draft" as const } : draft) })) : [];
+    return Array.isArray(parsed) ? parsed.map((message) => ({ ...message, drafts: message.drafts?.map((draft) => draft.status === "sending" ? { ...draft, status: "draft" as const } : draft), quickReports: message.quickReports?.map((draft) => draft.status === "sending" ? { ...draft, status: "draft" as const } : draft), weeklyReports: message.weeklyReports?.map((report) => report.status === "sending" ? { ...report, status: "draft" as const } : report) })) : [];
   } catch {
     return [];
   }
@@ -118,7 +120,7 @@ export function AiAssistantChat({ address = "anh/chị", isAdmin = false, compac
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ messages: history.map((item) => ({ role: item.role, text: item.text })) }),
       });
-      const payload = await response.json().catch(() => null) as { ok?: boolean; text?: string; drafts?: TaskDraft[]; quickReports?: QuickReportDraft[]; navigation?: AssistantNavigation } | null;
+      const payload = await response.json().catch(() => null) as { ok?: boolean; text?: string; drafts?: TaskDraft[]; quickReports?: QuickReportDraft[]; weeklyReports?: WeeklyReportContent[]; navigation?: AssistantNavigation } | null;
       if (!payload?.text) throw new Error(response.status === 403 ? "Tài khoản không có quyền dùng Trợ lý AI." : "Trợ lý AI tạm thời không phản hồi.");
       setMessages((current) => [...current, {
         id: nextId(),
@@ -126,6 +128,7 @@ export function AiAssistantChat({ address = "anh/chị", isAdmin = false, compac
         text: payload.text ?? "",
         failed: payload.ok !== true,
         drafts: (payload.drafts ?? []).map((draft, index) => ({ ...draft, key: `${nextId()}-${index}`, status: "draft" })),
+        weeklyReports: (payload.weeklyReports ?? []).map((report, index) => ({ ...report, key: `${nextId()}-w${index}`, status: "draft" })),
         quickReports: (payload.quickReports ?? []).map((draft, index) => ({ ...draft, key: `${nextId()}-q${index}`, requestId: crypto.randomUUID(), status: "draft" })),
         ...(payload.navigation && isSafeAssistantHref(payload.navigation.href) ? { navigation: payload.navigation } : {}),
       }]);
@@ -204,6 +207,39 @@ export function AiAssistantChat({ address = "anh/chị", isAdmin = false, compac
     }
   };
 
+  const updateWeekly = (key: string, patch: Partial<WeeklyState>) => setMessages((current) => current.map((message) => (
+    message.weeklyReports?.some((report) => report.key === key)
+      ? { ...message, weeklyReports: message.weeklyReports.map((report) => report.key === key ? { ...report, ...patch } : report) }
+      : message
+  )));
+
+  /** Xuất file Word từ bản nháp người dùng đã xem/sửa; không ghi gì vào hệ thống. */
+  const downloadWeekly = async (report: WeeklyState) => {
+    updateWeekly(report.key, { status: "sending", error: undefined });
+    try {
+      const content: WeeklyReportContent = { period: report.period, nextPeriod: report.nextPeriod, currentRows: report.currentRows, nextRows: report.nextRows, externalWork: report.externalWork, leave: report.leave, difficulties: report.difficulties };
+      const response = await fetch("/api/assistant/weekly-report", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(content) });
+      if (!response.ok) throw new Error(await responseErrorMessage(response, "Không xuất được file Word."));
+      const blob = await response.blob();
+      const disposition = response.headers.get("content-disposition") ?? "";
+      const match = /filename\*=UTF-8''([^;]+)/i.exec(disposition) ?? /filename="?([^";]+)"?/i.exec(disposition);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = match ? decodeURIComponent(match[1]) : "Bao_cao_tuan.docx";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      updateWeekly(report.key, { status: "draft", downloaded: true });
+      notify("success", "Đã tải file Word báo cáo tuần.");
+    } catch (error) {
+      const text = error instanceof Error ? error.message : "Có lỗi xảy ra.";
+      updateWeekly(report.key, { status: "draft", error: text });
+      notify("error", text);
+    }
+  };
+
   const submit = (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); void send(input); };
 
   return <div className={`flex min-h-0 flex-1 flex-col ${compact ? "gap-2" : "gap-3"}`}>
@@ -225,6 +261,7 @@ export function AiAssistantChat({ address = "anh/chị", isAdmin = false, compac
               {message.role === "user" ? <p className="whitespace-pre-wrap">{message.text}</p> : <RichText text={message.text} />}
             </div>
             {message.navigation ? <Link href={message.navigation.href} className="inline-flex items-center gap-1.5 rounded-full border border-orange-200 bg-orange-50 px-3 py-1 text-xs font-semibold text-orange-800 hover:bg-orange-100"><span aria-hidden="true">↗</span>Đã mở: {message.navigation.label}</Link> : null}
+            {message.weeklyReports?.map((report) => <WeeklyReportCard key={report.key} report={report} onChange={(patch) => updateWeekly(report.key, patch)} onDownload={() => void downloadWeekly(report)} />)}
             {message.quickReports?.map((draft) => <QuickReportCard key={draft.key} draft={draft} onChange={(patch) => updateQuick(draft.key, patch)} onSave={() => void saveQuick(draft)} />)}
             {message.drafts?.map((draft) => <DraftCard key={draft.key} draft={draft} assigners={isAdmin ? assigners : null} onChange={(patch) => updateDraft(draft.key, patch)} onAssign={() => void assign(draft)} />)}
           </div>)}
@@ -237,6 +274,34 @@ export function AiAssistantChat({ address = "anh/chị", isAdmin = false, compac
           <textarea id={compact ? "assistant-dock-input" : "assistant-input"} value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void send(input); } }} rows={2} maxLength={4000} placeholder={scope === "self" ? "Hỏi về việc, chấm công của bạn… (Enter để gửi)" : "Nhập câu hỏi hoặc yêu cầu giao việc… (Enter để gửi, Shift+Enter xuống dòng)"} className="min-h-[44px] flex-1 resize-none rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-orange-400 focus:outline-none" />
           <button disabled={busy || !input.trim()} className="self-end rounded-xl bg-orange-700 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">Gửi</button>
         </form>
+  </div>;
+}
+
+const viDate = (value: string) => value.split("-").reverse().join("/");
+
+function WeeklyReportCard({ report, onChange, onDownload }: { report: WeeklyState; onChange: (patch: Partial<WeeklyState>) => void; onDownload: () => void }) {
+  const locked = report.status === "sending";
+  const setRow = (index: number, patch: Partial<WeeklyState["currentRows"][number]>) => onChange({ currentRows: report.currentRows.map((row, rowIndex) => rowIndex === index ? { ...row, ...patch } : row), error: undefined });
+  return <div className="w-full max-w-xl rounded-xl border border-orange-200 bg-white p-3 text-sm shadow-sm">
+    <p className="font-semibold text-orange-900">Báo cáo tuần (bản nháp)</p>
+    <p className="mb-2 text-xs text-slate-500">Kết quả {viDate(report.period.start)} – {viDate(report.period.end)} · Kế hoạch {viDate(report.nextPeriod.start)} – {viDate(report.nextPeriod.end)}. Sửa trực tiếp rồi tải file Word.</p>
+    <fieldset disabled={locked} className="grid gap-3">
+      <div className="grid gap-2">
+        <p className="text-xs font-bold uppercase tracking-wide text-slate-500">II. Kết quả công tác</p>
+        {report.currentRows.map((row, index) => <div key={index} className="grid gap-1.5 rounded-lg border border-slate-200 bg-slate-50 p-2.5">
+          <div className="flex gap-2"><input aria-label={`Tên việc ${index + 1}`} value={row.title} maxLength={500} onChange={(event) => setRow(index, { title: event.target.value })} className={`${controlClass} font-semibold`} /><button type="button" aria-label={`Xoá việc ${index + 1}`} onClick={() => onChange({ currentRows: report.currentRows.filter((_, rowIndex) => rowIndex !== index) })} className="rounded-lg px-2 text-red-700 hover:bg-red-50">×</button></div>
+          <textarea aria-label={`Kết quả việc ${index + 1}`} value={row.result} maxLength={2000} placeholder="Kết quả / tình trạng" onChange={(event) => setRow(index, { result: event.target.value })} className={`${controlClass} min-h-14`} />
+        </div>)}
+        <button type="button" onClick={() => onChange({ currentRows: [...report.currentRows, { title: "", result: "", note: "" }] })} className="justify-self-start text-xs font-semibold text-orange-800 hover:underline">+ Thêm việc</button>
+      </div>
+      <label className="grid gap-1 text-xs font-bold uppercase tracking-wide text-slate-500">III. Kế hoạch tuần sau (mỗi dòng một việc)<textarea value={report.nextRows.map((row) => row.title).join("\n")} onChange={(event) => onChange({ nextRows: event.target.value.split("\n").map((title) => ({ title })) })} className={`${controlClass} min-h-16 font-normal normal-case tracking-normal`} /></label>
+      <label className="grid gap-1 text-xs font-bold uppercase tracking-wide text-slate-500">IV. Kiến nghị / đề xuất<textarea value={report.difficulties} maxLength={3000} onChange={(event) => onChange({ difficulties: event.target.value })} className={`${controlClass} min-h-12 font-normal normal-case tracking-normal`} /></label>
+    </fieldset>
+    {report.error ? <p className="mt-2 text-xs font-semibold text-red-700">{report.error}</p> : null}
+    <div className="mt-3 flex flex-wrap items-center gap-2">
+      <button type="button" disabled={locked} onClick={onDownload} className="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{locked ? "Đang tạo file…" : "Tải file Word"}</button>
+      {report.downloaded ? <span className="text-xs font-semibold text-emerald-700">Đã tải. Sửa tiếp và tải lại nếu cần.</span> : null}
+    </div>
   </div>;
 }
 
