@@ -740,3 +740,43 @@ export async function runAssistantTool(name: string, rawInput: unknown, context:
     return failure("Công cụ gặp lỗi khi tải dữ liệu, hãy thử lại sau.");
   }
 }
+
+export type AssistantBriefing = {
+  today: string;
+  overdue: number;
+  dueToday: number;
+  pendingReview: number;
+  away: string[];
+  duty: { position: string | null; name: string | null }[];
+};
+
+/** Bản tin đầu phiên cho ô Trợ lý AI: chỉ số đếm và tên, không gọi mô hình. */
+export async function loadAssistantBriefing(today: string): Promise<AssistantBriefing | null> {
+  const open = [...OPEN_TASK_STATUSES];
+  const notDuty = "task_category.is.null,task_category.neq.duty";
+  const count = (build: (query: ReturnType<typeof baseCount>) => ReturnType<typeof baseCount>) => build(baseCount()).or(notDuty);
+  const [overdue, dueToday, pending, leave, duty] = await Promise.all([
+    count((query) => query.in("status", open).lt("due_date", today)),
+    count((query) => query.in("status", open).eq("due_date", today)),
+    count((query) => query.eq("status", "pending_review")),
+    serverSupabase.from("leave_requests")
+      .select("requester:staff_users!leave_requests_requester_id_fkey(full_name)")
+      .eq("status", "approved").lte("start_date", today).gte("end_date", today),
+    dutyTaskRepository.schedule(today, today),
+  ]);
+  if (overdue.error || dueToday.error || pending.error || leave.error) return null;
+  const away = [...new Set(((leave.data ?? []) as unknown as { requester: { full_name: string } | null }[]).map((row) => row.requester?.full_name).filter((name): name is string => Boolean(name)))];
+  const dutyRows = duty.ok ? (duty.rows as unknown as { duty_position: string | null; assignee: { full_name: string } | null }[]) : [];
+  return {
+    today,
+    overdue: overdue.count ?? 0,
+    dueToday: dueToday.count ?? 0,
+    pendingReview: pending.count ?? 0,
+    away,
+    duty: dutyRows.map((row) => ({ position: row.duty_position, name: row.assignee?.full_name ?? null })),
+  };
+}
+
+function baseCount() {
+  return serverSupabase.from("tasks").select("id", { count: "exact", head: true });
+}

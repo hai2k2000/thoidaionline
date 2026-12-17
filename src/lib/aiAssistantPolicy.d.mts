@@ -29,6 +29,7 @@ export declare function canUseAiAssistant(roleCode: string | null | undefined): 
 export declare const AI_ASSISTANT_EXTRA_MODULES: Readonly<Record<string, readonly string[]>>;
 export declare function assistantModules(roleCode: string | null | undefined, baseModules: readonly string[] | null | undefined): string[];
 export declare function assistantAddress(fullName: string | null | undefined, gender: string | null | undefined): string;
+export declare function assistantGreeting(address: string, now?: Date): string;
 export declare function vietnamToday(now?: Date): string;
 export declare function addDays(date: string, days: number): string;
 export declare function isDateString(value: unknown): value is string;

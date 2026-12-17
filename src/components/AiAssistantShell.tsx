@@ -52,7 +52,7 @@ export default function AiAssistantShell({ userLabel, address = "anh/chị", isA
 }
 
 /** Khung chat dùng chung cho trang Trợ lý AI và ô trợ lý ở góc màn hình. Lịch sử giữ trong phiên trình duyệt. */
-export function AiAssistantChat({ address = "anh/chị", isAdmin = false, compact = false }: { address?: string; isAdmin?: boolean; compact?: boolean }) {
+export function AiAssistantChat({ address = "anh/chị", isAdmin = false, compact = false, intro }: { address?: string; isAdmin?: boolean; compact?: boolean; intro?: (ask: (text: string) => void) => ReactNode }) {
   const { notify } = useActionFeedback();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [restored, setRestored] = useState(false);
@@ -164,7 +164,7 @@ export function AiAssistantChat({ address = "anh/chị", isAdmin = false, compac
         </header>}
 
         <section aria-live="polite" className={compact ? "flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-1" : "flex min-h-[50vh] flex-1 flex-col gap-3 rounded-2xl border bg-white p-3 shadow-sm sm:p-4"}>
-          {messages.length === 0 ? <div className="m-auto max-w-xl text-center">
+          {messages.length === 0 && intro ? intro((text) => void send(text)) : messages.length === 0 ? <div className="m-auto max-w-xl text-center">
             <p className="font-semibold text-slate-800">Chào {address}, em có thể giúp gì cho {address} hôm nay?</p>
             <p className="mt-1 text-sm text-slate-500">Ví dụ: “Giao Lan viết bài phỏng vấn ông X, hạn thứ Sáu, ưu tiên cao”.</p>
             <div className={`mt-4 grid gap-2 ${compact ? "" : "sm:grid-cols-2"}`}>{SUGGESTIONS.map((item) => <button key={item} type="button" onClick={() => void send(item)} className="rounded-xl border border-orange-200 bg-orange-50 px-3 py-2 text-left text-sm font-medium text-orange-900 hover:bg-orange-100">{item}</button>)}</div>

@@ -46,6 +46,13 @@ export function assistantAddress(fullName, gender) {
   return `${title} ${given}`;
 }
 
+/** "Chào buổi sáng, anh Thiện" theo giờ Việt Nam. */
+export function assistantGreeting(address, now = new Date()) {
+  const hour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: AI_ASSISTANT_TIME_ZONE, hour: "2-digit", hourCycle: "h23" }).format(now));
+  const period = hour < 11 ? "Chào buổi sáng" : hour < 13 ? "Chào buổi trưa" : hour < 18 ? "Chào buổi chiều" : "Chào buổi tối";
+  return `${period}, ${address}`;
+}
+
 export function vietnamToday(now = new Date()) {
   return new Intl.DateTimeFormat("en-CA", {
     timeZone: AI_ASSISTANT_TIME_ZONE,

@@ -179,3 +179,15 @@ test("corner assistant dock is for the editor-in-chief only and stays off the fu
   const dock = fs.readFileSync(new URL("../components/AiAssistantDock.tsx", import.meta.url), "utf8");
   assert.match(dock, /stored === null \? true/);
 });
+
+test("right-hand assistant panel shrinks the page and shows a briefing without calling the model", async () => {
+  const fs = await import("node:fs");
+  const { assistantGreeting } = await import("./aiAssistantPolicy.mjs");
+  assert.equal(assistantGreeting("anh Thiện", new Date("2026-12-17T01:00:00Z")), "Chào buổi sáng, anh Thiện");
+  assert.equal(assistantGreeting("chị Lan", new Date("2026-12-17T08:00:00Z")), "Chào buổi chiều, chị Lan");
+  const css = fs.readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
+  assert.match(css, /html\.td-ai-panel-open body \{ padding-right: 400px; \}/);
+  const route = fs.readFileSync(new URL("../app/api/assistant/briefing/route.ts", import.meta.url), "utf8");
+  assert.match(route, /canUseAiAssistant\(user\.role_code\)/);
+  assert.doesNotMatch(route, /runAssistant/);
+});
