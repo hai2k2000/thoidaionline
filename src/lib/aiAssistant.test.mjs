@@ -344,3 +344,26 @@ test("assistant declines off-topic questions in one sentence without calling too
   assert.equal(agent.match(/Phạm vi: chỉ hỗ trợ việc của Tạp chí Thời Đại/g)?.length, 2);
   assert.match(agent, /KHÔNG gọi công cụ, chỉ trả lời đúng một câu/);
 });
+
+test("assistant estimates cost per question and applies daily limits and the monthly budget", async () => {
+  const { estimateCostUsd, effectiveDailyLimit, blockedByBudget } = await import("./aiAssistantPolicy.mjs");
+  assert.equal(estimateCostUsd("claude-opus-5-5", { input_tokens: 1_000_000 }), 4);
+  assert.equal(estimateCostUsd("claude-opus-5-5", { output_tokens: 100_000, cache_read_input_tokens: 1_000_000 }), 2.2);
+  assert.equal(estimateCostUsd("unknown-model", { input_tokens: 1_000_000 }), 5);
+  assert.equal(estimateCostUsd("claude-opus-5-5", null), 0);
+  assert.equal(effectiveDailyLimit(null, 100), 100);
+  assert.equal(effectiveDailyLimit(5, 100), 5);
+  assert.equal(effectiveDailyLimit(0, 100), 0);
+  assert.equal(effectiveDailyLimit(undefined, undefined), 100);
+  const settings = { stop_when_over_budget: true, monthly_budget_usd: 50 };
+  assert.equal(blockedByBudget(settings, 49.99, false), false);
+  assert.equal(blockedByBudget(settings, 50, false), true);
+  assert.equal(blockedByBudget(settings, 80, true), false);
+  assert.equal(blockedByBudget({ ...settings, stop_when_over_budget: false }, 80, false), false);
+  assert.equal(blockedByBudget({ ...settings, monthly_budget_usd: null }, 80, false), false);
+  const fs = await import("node:fs");
+  const route = fs.readFileSync(new URL("../app/api/assistant/chat/route.ts", import.meta.url), "utf8");
+  assert.match(route, /checkAiLimits\(actor\)/);
+  assert.match(route, /cost_usd: meter\.costUsd/);
+  assert.doesNotMatch(route, /new Map<string, \{ day: string; count: number \}>/);
+});

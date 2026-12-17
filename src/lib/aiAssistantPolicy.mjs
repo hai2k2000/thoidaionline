@@ -383,3 +383,34 @@ export function validateLeaveDraft(input) {
   if (reason.length < 3) return { ok: false, error: "Cần lý do (ít nhất 3 ký tự)." };
   return { ok: true, draft: { startDate, endDate, startPeriod, endPeriod, leaveType, reason } };
 }
+
+/** Giá Claude (USD cho 1 triệu token) để ước tính chi phí. Mô hình lạ tính theo giá cao hơn cho an toàn. */
+export const AI_MODEL_PRICES = Object.freeze({
+  "claude-opus-5-5": { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 },
+  "claude-opus-5": { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
+  "claude-opus-4-8": { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
+  "claude-sonnet-5-5": { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
+});
+const FALLBACK_PRICE = { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 };
+
+/** Ước tính chi phí (USD) của một lượt gọi từ số token trả về trong usage. */
+export function estimateCostUsd(model, usage) {
+  const price = AI_MODEL_PRICES[String(model ?? "").replace(/-\d{8}$/, "")] ?? FALLBACK_PRICE;
+  const n = (value) => (Number.isFinite(value) && value > 0 ? value : 0);
+  const cost = (n(usage?.input_tokens) * price.input + n(usage?.output_tokens) * price.output
+    + n(usage?.cache_read_input_tokens) * price.cacheRead + n(usage?.cache_creation_input_tokens) * price.cacheWrite) / 1_000_000;
+  return Math.round(cost * 1_000_000) / 1_000_000;
+}
+
+/** Mức lượt hỏi/ngày áp dụng cho một người: riêng người đó, nếu không thì mặc định. */
+export function effectiveDailyLimit(personal, fallback) {
+  if (Number.isInteger(personal) && personal >= 0) return personal;
+  return Number.isInteger(fallback) && fallback >= 0 ? fallback : 100;
+}
+
+/** Có chặn vì vượt ngân sách tháng không. Lãnh đạo (TBT, admin) không bị chặn, chỉ nhận cảnh báo. */
+export function blockedByBudget(settings, monthCost, isLeader) {
+  if (isLeader || !settings?.stop_when_over_budget) return false;
+  const budget = Number(settings.monthly_budget_usd);
+  return Number.isFinite(budget) && budget > 0 && monthCost >= budget;
+}

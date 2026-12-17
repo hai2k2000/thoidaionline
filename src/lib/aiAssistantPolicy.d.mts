@@ -68,7 +68,12 @@ export type ProgressDraft = { taskId: string; taskTitle: string; reportedOn: str
 export declare function validateProgressDraft(input: unknown, today: string): { ok: true; draft: ProgressDraft } | { ok: false; error: string };
 export type LeaveDraft = { startDate: string; endDate: string; startPeriod: "full" | "morning" | "afternoon"; endPeriod: "full" | "morning" | "afternoon"; leaveType: "annual" | "sick" | "unpaid" | "personal" | "business"; reason: string };
 export declare function validateLeaveDraft(input: unknown): { ok: true; draft: LeaveDraft } | { ok: false; error: string };
-export declare const AI_ASSISTANT_ROLES: readonly string[];
 
 export declare const AI_ASSISTANT_STORED_MESSAGES: number;
 export declare function normalizeStoredChat(raw: unknown): Array<Record<string, unknown> & { id: string; role: "user" | "assistant"; text: string }> | null;
+
+export type AiUsage = { input_tokens?: number | null; output_tokens?: number | null; cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null };
+export declare const AI_MODEL_PRICES: Readonly<Record<string, { input: number; output: number; cacheRead: number; cacheWrite: number }>>;
+export declare function estimateCostUsd(model: string | null | undefined, usage: AiUsage | null | undefined): number;
+export declare function effectiveDailyLimit(personal: number | null | undefined, fallback: number | null | undefined): number;
+export declare function blockedByBudget(settings: { stop_when_over_budget?: boolean; monthly_budget_usd?: number | string | null } | null | undefined, monthCost: number, isLeader: boolean): boolean;
