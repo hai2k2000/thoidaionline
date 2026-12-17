@@ -304,14 +304,6 @@ export default function HelpBot() {
           </form>
         </section>
       ) : null}
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-label="Mở trợ lý hướng dẫn"
-        className="ml-auto hidden items-center gap-2 rounded-full bg-orange-700 px-4 py-3 text-sm font-bold text-white shadow-lg hover:bg-orange-800 lg:flex"
-      >
-        <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2"><path d="M20 11.5a7.5 7.5 0 0 1-8 7.5 8.6 8.6 0 0 1-3.4-.7L4 20l1.7-3.6A7.5 7.5 0 1 1 20 11.5Z" /><path d="M8 11h.01M12 11h.01M16 11h.01" /></svg> Trợ giúp
-      </button>
     </div>
   );
 }

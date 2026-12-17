@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
-test("Help launcher is desktop-only and the mobile sheet clears the safe-area navigation", () => {
+test("Help has no corner launcher (opened from the mobile menu) and the mobile sheet clears the safe-area navigation", () => {
   const source = read("./HelpBot.tsx");
-  assert.match(source, /hidden[^"\n]*lg:flex/);
+  assert.doesNotMatch(source, /aria-label="Mở trợ lý hướng dẫn"/);
   assert.match(source, /addEventListener\("thoidai:open-help"/);
   assert.match(source, /removeEventListener\("thoidai:open-help"/);
   assert.match(source, /inset-x-0/);
