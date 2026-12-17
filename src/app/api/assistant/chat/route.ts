@@ -1,3 +1,4 @@
+import { loadAssistantAddress } from "@/lib/aiAssistantAddress";
 import { apiError, apiJson, requireMutationActor } from "@/lib/serverApi";
 import { runAssistant } from "@/lib/aiAssistantAgent";
 import { canUseAiAssistant, normalizeHistory } from "@/lib/aiAssistantPolicy.mjs";
@@ -39,6 +40,7 @@ export async function POST(request: Request) {
       rbacPermissions: actor.rbacPermissions,
     },
     actorName: actor.full_name,
+    address: await loadAssistantAddress(actor.id, actor.full_name),
     history,
   });
 

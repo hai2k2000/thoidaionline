@@ -24,7 +24,7 @@ const controlClass = "w-full rounded-lg border border-slate-300 bg-white px-3 py
 let sequence = 0;
 const nextId = () => `m${Date.now()}-${sequence += 1}`;
 
-export default function AiAssistantShell({ userLabel, isAdmin = false }: { userLabel: string; isAdmin?: boolean }) {
+export default function AiAssistantShell({ userLabel, address = "anh/chị", isAdmin = false }: { userLabel: string; address?: string; isAdmin?: boolean }) {
   const router = useRouter();
   const { logout } = useAuth();
   const { notify } = useActionFeedback();
@@ -121,14 +121,14 @@ export default function AiAssistantShell({ userLabel, isAdmin = false }: { userL
         <header className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border bg-white p-4 shadow-sm">
           <div>
             <h1 className="text-2xl font-bold sm:text-3xl">TRỢ LÝ AI</h1>
-            <p className="mt-1 text-sm text-slate-600">Hỏi tình hình công việc, lịch trực, nghỉ phép hoặc nhờ soạn phiếu giao việc. Việc chỉ được giao khi anh/chị bấm Giao việc.</p>
+            <p className="mt-1 text-sm text-slate-600">Hỏi tình hình công việc, lịch trực, nghỉ phép hoặc nhờ soạn phiếu giao việc. Việc chỉ được giao khi {address} bấm Giao việc.</p>
           </div>
           {messages.length ? <button type="button" disabled={busy} onClick={() => setMessages([])} className="rounded-lg border px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">Cuộc trò chuyện mới</button> : null}
         </header>
 
         <section aria-live="polite" className="flex min-h-[50vh] flex-1 flex-col gap-3 rounded-2xl border bg-white p-3 shadow-sm sm:p-4">
           {messages.length === 0 ? <div className="m-auto max-w-xl text-center">
-            <p className="font-semibold text-slate-800">Chào {userLabel}, em có thể giúp gì hôm nay?</p>
+            <p className="font-semibold text-slate-800">Chào {address}, em có thể giúp gì cho {address} hôm nay?</p>
             <p className="mt-1 text-sm text-slate-500">Ví dụ: “Giao Lan viết bài phỏng vấn ông X, hạn thứ Sáu, ưu tiên cao”.</p>
             <div className="mt-4 grid gap-2 sm:grid-cols-2">{SUGGESTIONS.map((item) => <button key={item} type="button" onClick={() => void send(item)} className="rounded-xl border border-orange-200 bg-orange-50 px-3 py-2 text-left text-sm font-medium text-orange-900 hover:bg-orange-100">{item}</button>)}</div>
           </div> : messages.map((message) => <div key={message.id} className={`flex flex-col gap-2 ${message.role === "user" ? "items-end" : "items-start"}`}>
