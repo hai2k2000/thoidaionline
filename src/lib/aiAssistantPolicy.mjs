@@ -37,7 +37,7 @@ export function assistantScope(roleCode) {
 }
 
 /** Công cụ được dùng ở chế độ cá nhân (nhân viên dùng thử). */
-export const AI_ASSISTANT_SELF_TOOLS = Object.freeze(["bao_tien_do", "xin_nghi", "xuat_bao_cao_cong_viec", "bao_viec_phat_sinh", "xem_cong_viec", "chi_tiet_cong_viec", "tra_cham_cong", "tra_nghi_phep", "tra_co_so_du_lieu", "mo_trang"]);
+export const AI_ASSISTANT_SELF_TOOLS = Object.freeze(["ghi_nho", "quen_ghi_nho", "bao_tien_do", "xin_nghi", "xuat_bao_cao_cong_viec", "bao_viec_phat_sinh", "xem_cong_viec", "chi_tiet_cong_viec", "tra_cham_cong", "tra_nghi_phep", "tra_co_so_du_lieu", "mo_trang"]);
 /** Trang nhân viên được nhờ mở (không có trang chỉ dành cho lãnh đạo). */
 export const AI_ASSISTANT_SELF_PAGES = Object.freeze(["bao_viec_phat_sinh", "tong_quan", "danh_sach_cong_viec", "bao_cao_cong_viec", "cham_cong", "lich_lam_viec", "lich_truc", "lam_viec_online", "thong_bao", "co_so_du_lieu", "chi_tiet_cong_viec", "chi_tiet_ho_so"]);
 
@@ -413,4 +413,20 @@ export function blockedByBudget(settings, monthCost, isLeader) {
   if (isLeader || !settings?.stop_when_over_budget) return false;
   const budget = Number(settings.monthly_budget_usd);
   return Number.isFinite(budget) && budget > 0 && monthCost >= budget;
+}
+
+/** Số ghi nhớ tối đa mỗi tài khoản. */
+export const AI_ASSISTANT_MAX_MEMORIES = 30;
+
+/**
+ * Kiểm tra một ghi nhớ trước khi lưu: 3–300 ký tự, một dòng, không chứa thông tin nhạy cảm
+ * (số giấy tờ, số điện thoại, mật khẩu, mã OTP). Trả { ok, content } hoặc { ok:false, error }.
+ */
+export function validateMemoryNote(input) {
+  const content = String(input ?? "").replace(/\s+/g, " ").trim();
+  if (content.length < 3) return { ok: false, error: "Nội dung ghi nhớ quá ngắn." };
+  if (content.length > 300) return { ok: false, error: "Ghi nhớ tối đa 300 ký tự, hãy viết ngắn gọn hơn." };
+  if (/\d{9,}/.test(content.replace(/[\s.-]/g, ""))) return { ok: false, error: "Không ghi nhớ số giấy tờ, số điện thoại hay số tài khoản." };
+  if (/mật khẩu|mat khau|password|\botp\b|mã xác (thực|nhận)/i.test(content)) return { ok: false, error: "Không ghi nhớ mật khẩu hay mã xác thực." };
+  return { ok: true, content };
 }

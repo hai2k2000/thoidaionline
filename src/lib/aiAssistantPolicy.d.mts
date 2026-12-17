@@ -77,3 +77,5 @@ export declare const AI_MODEL_PRICES: Readonly<Record<string, { input: number; o
 export declare function estimateCostUsd(model: string | null | undefined, usage: AiUsage | null | undefined): number;
 export declare function effectiveDailyLimit(personal: number | null | undefined, fallback: number | null | undefined): number;
 export declare function blockedByBudget(settings: { stop_when_over_budget?: boolean; monthly_budget_usd?: number | string | null } | null | undefined, monthCost: number, isLeader: boolean): boolean;
+export declare const AI_ASSISTANT_MAX_MEMORIES: number;
+export declare function validateMemoryNote(input: unknown): { ok: true; content: string } | { ok: false; error: string };
