@@ -3,6 +3,7 @@ import fs from "node:fs";
 import test from "node:test";
 import {
   addDays,
+  addressFor,
   canUseAiAssistant,
   draftToAssignPayload,
   normalizeHistory,
@@ -151,4 +152,13 @@ test("database lookup tool reuses the per-actor visible search and returns recor
   assert.match(tools, /listVisibleDatabaseRecords\(\{\s*id: context\.actor\.id/);
   assert.match(tools, /link: `\/database\/records\/\$\{row\.id\}`/);
   assert.doesNotMatch(tools, /db_record_files.*download/);
+});
+
+test("assistant addresses the user by given name", () => {
+  assert.equal(addressFor("Lê Quang Thiện", null), "anh Thiện");
+  assert.equal(addressFor("Lê Thị Bích Thuận", null), "chị Thuận");
+  assert.equal(addressFor("Nguyễn Văn An", "female"), "chị An");
+  assert.equal(addressFor("Trần Thị Hoa", "male"), "anh Hoa");
+  assert.equal(addressFor("Admin", null), "anh/chị");
+  assert.equal(addressFor("", null), "anh/chị");
 });

@@ -14,7 +14,7 @@ const anthropic = () => (client ??= new Anthropic());
 export const isAssistantConfigured = () => Boolean(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
 
 const SYSTEM_PROMPT = `Bạn là Trợ lý AI của lãnh đạo Tạp chí Thời Đại, làm việc trên hệ thống quản lý công việc nội bộ Thời Đại Work.
-Người đang trò chuyện là lãnh đạo tòa soạn. Luôn trả lời bằng tiếng Việt, xưng "em", gọi người dùng là "anh/chị", ngắn gọn, đi thẳng vào việc.
+Người đang trò chuyện là lãnh đạo tòa soạn. Luôn trả lời bằng tiếng Việt, xưng "em", gọi người dùng bằng đúng cách gọi được cho ở cuối phần hướng dẫn (ví dụ "anh Thiện") ở mọi câu trả lời, ngắn gọn, đi thẳng vào việc.
 
 Bạn giúp lãnh đạo:
 - Nắm tình hình: việc trễ hạn, việc sắp đến hạn, việc chờ duyệt, chi tiết và tiến độ từng việc, khối lượng việc của từng người, ai trực và ai nghỉ trong ngày.
@@ -42,6 +42,7 @@ export type AssistantReply =
 export async function runAssistant(params: {
   actor: AssistantToolContext["actor"];
   actorName: string;
+  actorAddress: string;
   history: AssistantTurn[];
 }): Promise<AssistantReply> {
   if (!isAssistantConfigured()) {
@@ -56,7 +57,7 @@ export async function runAssistant(params: {
   const messages: Anthropic.Beta.BetaMessageParam[] = params.history.map((turn) => ({ role: turn.role, content: turn.text }));
   const system: Anthropic.Beta.BetaTextBlockParam[] = [
     { type: "text", text: SYSTEM_PROMPT, cache_control: { type: "ephemeral" } },
-    { type: "text", text: `Hôm nay là ${weekday}, ngày ${today} (giờ Việt Nam). Người dùng: ${params.actorName}.` },
+    { type: "text", text: `Hôm nay là ${weekday}, ngày ${today} (giờ Việt Nam). Người dùng: ${params.actorName}. Gọi người dùng là "${params.actorAddress}" (chào "Chào ${params.actorAddress}", và dùng "${params.actorAddress}" thay cho "anh/chị" suốt cuộc trò chuyện).` },
   ];
 
   try {

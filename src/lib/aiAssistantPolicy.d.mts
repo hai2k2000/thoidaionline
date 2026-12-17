@@ -36,3 +36,4 @@ export declare function validateTaskDraft(
   today: string,
 ): { ok: true; draft: TaskDraft } | { ok: false; error: string };
 export declare function draftToAssignPayload(draft: TaskDraft): Record<string, unknown>;
+export declare function addressFor(fullName: string | null | undefined, gender?: string | null): string;

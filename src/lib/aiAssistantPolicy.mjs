@@ -146,3 +146,12 @@ export function draftToAssignPayload(draft) {
     recurrenceEndsOn: null,
   };
 }
+
+/** Cách gọi người dùng: "anh Thiện", "chị Thuận". Giới tính lấy từ hồ sơ nhân sự; chưa có thì đoán theo tên đệm "Thị". */
+export function addressFor(fullName, gender) {
+  const words = String(fullName ?? "").trim().split(/\s+/).filter(Boolean);
+  const given = words[words.length - 1];
+  if (words.length < 2) return "anh/chị";
+  const female = gender === "female" || (gender !== "male" && words.slice(1, -1).some((word) => word.toLowerCase() === "thị"));
+  return `${female ? "chị" : "anh"} ${given}`;
+}

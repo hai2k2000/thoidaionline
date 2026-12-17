@@ -1,6 +1,6 @@
 import { apiError, apiJson, requireMutationActor } from "@/lib/serverApi";
 import { runAssistant } from "@/lib/aiAssistantAgent";
-import { canUseAiAssistant, normalizeHistory } from "@/lib/aiAssistantPolicy.mjs";
+import { addressFor, canUseAiAssistant, normalizeHistory } from "@/lib/aiAssistantPolicy.mjs";
 import { serverSupabase } from "@/lib/serverSupabase";
 
 export const maxDuration = 120;
@@ -29,6 +29,8 @@ export async function POST(request: Request) {
     return apiJson({ ok: false, code: "rate_limited", text: "Anh/chị đã dùng hết lượt hỏi trợ lý trong hôm nay." }, 429);
   }
 
+  const profile = await serverSupabase.from("employee_profiles").select("gender").eq("user_id", actor.id).maybeSingle();
+
   const reply = await runAssistant({
     actor: {
       id: actor.id,
@@ -39,6 +41,7 @@ export async function POST(request: Request) {
       rbacPermissions: actor.rbacPermissions,
     },
     actorName: actor.full_name,
+    actorAddress: addressFor(actor.full_name, profile.data?.gender ?? null),
     history,
   });
 
