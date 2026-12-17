@@ -1,4 +1,6 @@
 Current Phase: Attendance bridge operations
+
+Latest Feature: COMPLETE (code, chưa deploy) — Trợ lý AI cho Tổng biên tập tại /assistant (chat trên web, Claude đọc dữ liệu công việc/lịch trực/nghỉ phép, tạo phiếu giao việc nháp; chỉ giao khi người dùng bấm Giao việc qua /api/tasks/assign). Cần đặt ANTHROPIC_API_KEY trên VPS.
 Current Task: COMPLETE — public personal work plans and separated leave requests
 
 Current Task Update: COMPLETE — employee leave history month/status filters
@@ -142,6 +144,7 @@ Blockers:
 - Windows Scheduled Task registration is denied for the current non-admin account; Startup launch is configured instead.
 
 Follow Up:
+- Trợ lý AI: giới hạn lượt hỏi đang lưu trong bộ nhớ tiến trình (reset khi restart); mở rộng cho Phó TBT/trưởng phòng cần phạm vi dữ liệu theo phòng.
 - Existing legacy HR files under `public/uploads/hr` should be migrated manually if any are found; new HR files use guarded runtime storage.
 - Production service runs as the dedicated `thoidai-work` user with `NoNewPrivileges=yes` and `ProtectSystem=strict`; deploy process can be moved to an atomic non-root release workflow in a separate change.
 - The production database does not currently contain `attendance_logs`; the UI keeps the existing server-generated DEMO fallback until the attendance migration is provisioned.

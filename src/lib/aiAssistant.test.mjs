@@ -1,0 +1,104 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import test from "node:test";
+import {
+  addDays,
+  canUseAiAssistant,
+  draftToAssignPayload,
+  normalizeHistory,
+  validateTaskDraft,
+  vietnamToday,
+} from "./aiAssistantPolicy.mjs";
+
+const read = (path) => fs.readFileSync(new URL(path, import.meta.url), "utf8");
+
+const DEP_A = "11111111-1111-4111-8111-111111111111";
+const DEP_B = "22222222-2222-4222-8222-222222222222";
+const DEP_NO_MANAGER = "33333333-3333-4333-8333-333333333333";
+const LAN = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const MINH = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const HOA = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+const options = {
+  departments: [
+    { id: DEP_A, name: "Thời sự", hasManager: true },
+    { id: DEP_B, name: "Kinh tế", hasManager: true },
+    { id: DEP_NO_MANAGER, name: "Mới lập", hasManager: false },
+  ],
+  people: [
+    { id: LAN, fullName: "Nguyễn Thị Lan", departmentId: DEP_A },
+    { id: MINH, fullName: "Trần Văn Minh", departmentId: DEP_A },
+    { id: HOA, fullName: "Lê Thị Hoa", departmentId: DEP_B },
+  ],
+};
+const base = { title: "Phỏng vấn ông X", requirements: ["Bài 1.500 chữ", "Có ảnh"], departmentId: DEP_A, assigneeId: LAN, dueDate: "2026-12-20" };
+
+test("only Tổng biên tập and admin can use the assistant", () => {
+  assert.equal(canUseAiAssistant("tong_bien_tap"), true);
+  assert.equal(canUseAiAssistant("admin"), true);
+  for (const role of ["pho_tong_bien_tap", "truong_phong", "phong_vien", "tbt_read_only", "", undefined]) {
+    assert.equal(canUseAiAssistant(role), false, role);
+  }
+});
+
+test("Vietnam date helpers", () => {
+  assert.equal(vietnamToday(new Date("2026-12-16T18:30:00Z")), "2026-12-17");
+  assert.equal(addDays("2026-12-30", 3), "2027-01-02");
+});
+
+test("history keeps only plain text turns and must end with the user", () => {
+  assert.deepEqual(normalizeHistory([{ role: "assistant", text: "chào" }, { role: "user", text: " hỏi " }]), [{ role: "user", text: "hỏi" }]);
+  assert.deepEqual(normalizeHistory([{ role: "user", text: "a" }, { role: "user", text: "b" }]), [{ role: "user", text: "a\n\nb" }]);
+  assert.equal(normalizeHistory([{ role: "user", text: "a" }, { role: "assistant", text: "b" }]), null);
+  assert.equal(normalizeHistory([{ role: "system", text: "x" }]), null);
+  assert.equal(normalizeHistory([{ role: "user", content: [{ type: "tool_result" }] }]), null);
+  assert.equal(normalizeHistory("x"), null);
+  const long = normalizeHistory([{ role: "user", text: "x".repeat(10000) }]);
+  assert.equal(long[0].text.length, 4000);
+});
+
+test("draft validation enforces scope like the Giao việc form", () => {
+  const ok = validateTaskDraft({ ...base, collaboratorIds: [MINH], watcherIds: [HOA] }, options, "2026-12-17");
+  assert.equal(ok.ok, true);
+  assert.equal(ok.draft.assigneeName, "Nguyễn Thị Lan");
+  assert.equal(ok.draft.dueTime, "17:00");
+  assert.equal(ok.draft.priority, "normal");
+  assert.deepEqual(ok.draft.collaborators, [{ id: MINH, name: "Trần Văn Minh" }]);
+
+  const bad = (patch) => validateTaskDraft({ ...base, ...patch }, options, "2026-12-17");
+  assert.equal(bad({ assigneeId: HOA }).ok, false, "assignee outside department");
+  assert.equal(bad({ departmentId: DEP_NO_MANAGER }).ok, false, "department without manager");
+  assert.equal(bad({ departmentId: "99999999-9999-4999-8999-999999999999" }).ok, false, "unknown department");
+  assert.equal(bad({ dueDate: "2026-12-01" }).ok, false, "past due date");
+  assert.equal(bad({ dueDate: "2026-02-30" }).ok, false, "invalid date");
+  assert.equal(bad({ dueTime: "25:00" }).ok, false, "invalid time");
+  assert.equal(bad({ requirements: [] }).ok, false, "no requirements");
+  assert.equal(bad({ priority: "max" }).ok, false, "invalid priority");
+  assert.equal(bad({ collaboratorIds: [HOA] }).ok, false, "collaborator outside department");
+  assert.equal(bad({ collaboratorIds: [LAN] }).ok, false, "assignee as collaborator");
+});
+
+test("confirmed drafts use the existing assignment endpoint payload", () => {
+  const { draft } = validateTaskDraft({ ...base, priority: "high" }, options, "2026-12-17");
+  const payload = draftToAssignPayload({ ...draft, requirements: ["Bài 1.500 chữ", "  ", "Có ảnh"] });
+  assert.deepEqual(payload.requirements, ["Bài 1.500 chữ", "Có ảnh"]);
+  assert.equal(payload.description, "- Bài 1.500 chữ\n- Có ảnh");
+  assert.equal(payload.priority, "high");
+  assert.equal(payload.recurrenceFrequency, null);
+  assert.equal(payload.recurrenceEndsOn, null);
+  assert.equal(payload.groupDepartmentId, null);
+});
+
+test("assistant wiring: role gate, confirmation step and navigation", () => {
+  const route = read("../app/api/assistant/chat/route.ts");
+  const page = read("../app/assistant/page.tsx");
+  const shell = read("../components/AiAssistantShell.tsx");
+  const tools = read("./aiAssistantTools.ts");
+  const nav = read("../components/phase2Navigation.ts");
+  assert.match(route, /requireMutationActor/);
+  assert.match(route, /canUseAiAssistant\(actor\.role_code\)/);
+  assert.match(route, /normalizeHistory/);
+  assert.match(page, /canUseAiAssistant\(user\.role_code\)/);
+  assert.match(shell, /fetch\("\/api\/tasks\/assign"/);
+  assert.doesNotMatch(tools, /\.insert\(|\.update\(|\.delete\(|\.rpc\(/, "assistant tools must stay read-only");
+  assert.match(nav, /id: "assistant", href: "\/assistant"/);
+});

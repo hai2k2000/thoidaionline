@@ -10,7 +10,7 @@ export type Phase2NavigationAccess = {
 };
 
 export type Phase2NavigationItem = {
-  id: "assign" | "attendance" | "attendance-admin" | "duty-schedule" | "online-work" | "online-work-admin" | "duty-roster" | "tasks" | "evaluations" | "account" | "users" | "departments"
+  id: "assign" | "assistant" | "attendance" | "attendance-admin" | "duty-schedule" | "online-work" | "online-work-admin" | "duty-roster" | "tasks" | "evaluations" | "account" | "users" | "departments"
     | "evaluation-summary" | "permissions" | "evaluation-rubrics" | "evaluation-cycles" | "work-schedule" | "work-schedule-leader" | "work-schedule-staff" | "work-schedule-admin";
   href: string;
 };
@@ -32,6 +32,9 @@ export function getPhase2Navigation(
         ? [
             { id: "assign", href: "/tasks/assign" } as const,
           ]
+        : []),
+      ...(["tong_bien_tap", "admin"].includes(access.roleCode)
+        ? [{ id: "assistant", href: "/assistant" } as const]
         : []),
       { id: "tasks", href: "/tasks" },
       { id: "attendance", href: "/my-attendance" },

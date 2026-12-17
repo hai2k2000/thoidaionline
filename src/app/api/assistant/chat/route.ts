@@ -1,0 +1,60 @@
+import { apiError, apiJson, requireMutationActor } from "@/lib/serverApi";
+import { runAssistant } from "@/lib/aiAssistantAgent";
+import { canUseAiAssistant, normalizeHistory } from "@/lib/aiAssistantPolicy.mjs";
+import { serverSupabase } from "@/lib/serverSupabase";
+
+export const maxDuration = 120;
+
+const DAILY_LIMIT = Number(process.env.AI_ASSISTANT_DAILY_LIMIT || 200);
+const usage = new Map<string, { day: string; count: number }>();
+
+function consume(userId: string) {
+  const day = new Date().toISOString().slice(0, 10);
+  const entry = usage.get(userId);
+  const next = entry && entry.day === day ? { day, count: entry.count + 1 } : { day, count: 1 };
+  usage.set(userId, next);
+  return next.count <= DAILY_LIMIT;
+}
+
+export async function POST(request: Request) {
+  const guard = await requireMutationActor();
+  if (!guard.ok) return guard.response;
+  const actor = guard.actor;
+  if (!canUseAiAssistant(actor.role_code)) return apiError("forbidden", 403);
+
+  const body = await request.json().catch(() => null) as { messages?: unknown } | null;
+  const history = normalizeHistory(body?.messages);
+  if (!history) return apiError("invalid_request", 400);
+  if (!consume(actor.id)) {
+    return apiJson({ ok: false, code: "rate_limited", text: "Anh/chị đã dùng hết lượt hỏi trợ lý trong hôm nay." }, 429);
+  }
+
+  const reply = await runAssistant({
+    actor: {
+      id: actor.id,
+      departmentId: actor.department_id,
+      roleCode: actor.role_code,
+      roleLevel: actor.role_level,
+      permissions: actor.permissions,
+    },
+    actorName: actor.full_name,
+    history,
+  });
+
+  const question = history[history.length - 1]?.text ?? "";
+  await serverSupabase.from("audit_logs").insert({
+    actor_id: actor.id,
+    module: "ai_assistant",
+    entity_type: "chat",
+    action: reply.ok ? "answer" : `error:${reply.code}`,
+    new_data: {
+      question: question.slice(0, 500),
+      tools: reply.ok ? reply.toolsUsed : [],
+      drafts: reply.ok ? reply.drafts.length : 0,
+    },
+  }).then(({ error }) => {
+    if (error) console.error("[ai-assistant] audit insert failed", { code: error.code });
+  });
+
+  return apiJson(reply, reply.ok ? 200 : reply.code === "not_configured" ? 503 : 502);
+}
