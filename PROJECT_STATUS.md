@@ -1,6 +1,6 @@
 Current Phase: Attendance bridge operations
 
-Latest Feature: COMPLETE (code, chưa deploy) — Trợ lý AI cho Tổng biên tập tại /assistant (chat trên web, Claude đọc dữ liệu công việc/lịch trực/nghỉ phép, tạo phiếu giao việc nháp; chỉ giao khi người dùng bấm Giao việc qua /api/tasks/assign). Cần đặt ANTHROPIC_API_KEY trên VPS.
+Latest Feature: COMPLETE (code, chưa deploy) — Trợ lý AI cho Tổng biên tập tại /assistant (chat trên web, Claude đọc dữ liệu công việc/lịch trực/nghỉ phép, tạo phiếu giao việc nháp; chỉ giao khi người dùng bấm Giao việc qua /api/tasks/assign). Công cụ tra cứu chỉ đọc: chấm công, nghỉ phép, lịch công tác, hồ sơ công việc nhân sự, chi tiết công việc, tổng hợp đánh giá; tài liệu và tài sản chỉ cho vai trò có module tương ứng (admin). Cần đặt ANTHROPIC_API_KEY trên VPS.
 Current Task: COMPLETE — public personal work plans and separated leave requests
 
 Current Task Update: COMPLETE — employee leave history month/status filters
