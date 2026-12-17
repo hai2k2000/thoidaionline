@@ -7,15 +7,18 @@ import AppNav from "@/components/AppNav";
 import { useAuth } from "@/lib/auth";
 import { useActionFeedback } from "@/components/ActionFeedbackProvider";
 import { responseErrorMessage } from "@/lib/actionFeedback";
-import { draftToAssignPayload, isSafeAssistantHref, type AssistantNavigation, type TaskDraft } from "@/lib/aiAssistantPolicy.mjs";
+import { draftToAssignPayload, isSafeAssistantHref, type AssistantNavigation, type QuickReportDraft, type QuickReportDraftRow, type TaskDraft } from "@/lib/aiAssistantPolicy.mjs";
 
 type Assigner = { id: string; label: string };
 type DraftState = TaskDraft & { onBehalfOfId?: string; key: string; status: "draft" | "sending" | "assigned" | "dismissed"; taskId?: string; error?: string };
-type ChatMessage = { id: string; role: "user" | "assistant"; text: string; drafts?: DraftState[]; failed?: boolean; navigation?: AssistantNavigation };
+type QuickState = QuickReportDraft & { key: string; requestId: string; status: "draft" | "sending" | "saved" | "dismissed"; error?: string };
+type ChatMessage = { id: string; role: "user" | "assistant"; text: string; drafts?: DraftState[]; quickReports?: QuickState[]; failed?: boolean; navigation?: AssistantNavigation };
+
+const QUICK_CATEGORIES: [string, string][] = [["computer", "CNTT / Máy tính"], ["network", "Mạng / Internet"], ["printer_device", "Máy in / Thiết bị"], ["facilities", "Điện / Cơ sở vật chất"], ["official_document", "Công văn"], ["administration", "Hành chính"], ["other", "Khác"]];
 
 const SELF_SUGGESTIONS = [
   "Hôm nay tôi cần làm gì trước?",
-  "Việc nào của tôi sắp đến hạn?",
+  "Báo việc phát sinh hôm nay",
   "Chấm công tháng này của tôi",
   "Mở danh sách việc của tôi",
 ];
@@ -42,7 +45,7 @@ function loadStoredMessages(key: string): ChatMessage[] {
     const raw = window.sessionStorage.getItem(key);
     const parsed = raw ? JSON.parse(raw) as ChatMessage[] : [];
     // A draft that was mid-send when the page changed goes back to draft so it can be resent.
-    return Array.isArray(parsed) ? parsed.map((message) => ({ ...message, drafts: message.drafts?.map((draft) => draft.status === "sending" ? { ...draft, status: "draft" as const } : draft) })) : [];
+    return Array.isArray(parsed) ? parsed.map((message) => ({ ...message, drafts: message.drafts?.map((draft) => draft.status === "sending" ? { ...draft, status: "draft" as const } : draft), quickReports: message.quickReports?.map((draft) => draft.status === "sending" ? { ...draft, status: "draft" as const } : draft) })) : [];
   } catch {
     return [];
   }
@@ -115,7 +118,7 @@ export function AiAssistantChat({ address = "anh/chị", isAdmin = false, compac
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ messages: history.map((item) => ({ role: item.role, text: item.text })) }),
       });
-      const payload = await response.json().catch(() => null) as { ok?: boolean; text?: string; drafts?: TaskDraft[]; navigation?: AssistantNavigation } | null;
+      const payload = await response.json().catch(() => null) as { ok?: boolean; text?: string; drafts?: TaskDraft[]; quickReports?: QuickReportDraft[]; navigation?: AssistantNavigation } | null;
       if (!payload?.text) throw new Error(response.status === 403 ? "Tài khoản không có quyền dùng Trợ lý AI." : "Trợ lý AI tạm thời không phản hồi.");
       setMessages((current) => [...current, {
         id: nextId(),
@@ -123,6 +126,7 @@ export function AiAssistantChat({ address = "anh/chị", isAdmin = false, compac
         text: payload.text ?? "",
         failed: payload.ok !== true,
         drafts: (payload.drafts ?? []).map((draft, index) => ({ ...draft, key: `${nextId()}-${index}`, status: "draft" })),
+        quickReports: (payload.quickReports ?? []).map((draft, index) => ({ ...draft, key: `${nextId()}-q${index}`, requestId: crypto.randomUUID(), status: "draft" })),
         ...(payload.navigation && isSafeAssistantHref(payload.navigation.href) ? { navigation: payload.navigation } : {}),
       }]);
       // Trợ lý điều khiển màn hình chính: mở trang/danh sách đã lọc.
@@ -170,6 +174,36 @@ export function AiAssistantChat({ address = "anh/chị", isAdmin = false, compac
     }
   };
 
+  const updateQuick = (key: string, patch: Partial<QuickState>) => setMessages((current) => current.map((message) => (
+    message.quickReports?.some((draft) => draft.key === key)
+      ? { ...message, quickReports: message.quickReports.map((draft) => draft.key === key ? { ...draft, ...patch } : draft) }
+      : message
+  )));
+
+  /** Chỉ lưu khi người dùng bấm Lưu: gửi đúng API của trang Báo việc phát sinh. */
+  const saveQuick = async (draft: QuickState) => {
+    if (draft.rows.some((row) => !row.title.trim() || !row.startDate || (row.status === "done" && !row.completionDate))) {
+      updateQuick(draft.key, { error: "Mỗi việc cần nội dung, ngày bắt đầu và ngày hoàn thành (nếu đã xong)." });
+      return;
+    }
+    updateQuick(draft.key, { status: "sending", error: undefined });
+    try {
+      const response = await fetch("/api/tasks/quick-report", {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json" },
+        body: JSON.stringify({ requestId: draft.requestId, rows: draft.rows.map((row) => ({ ...row, completionDate: row.status === "done" ? row.completionDate : null })) }),
+      });
+      if (!response.ok) throw new Error(await responseErrorMessage(response, response.status === 403 ? "Tài khoản chưa được quyền báo việc phát sinh." : "Không lưu được việc phát sinh."));
+      updateQuick(draft.key, { status: "saved" });
+      notify("success", `Đã lưu ${draft.rows.length} việc phát sinh.`);
+      router.refresh();
+    } catch (error) {
+      const text = error instanceof Error ? error.message : "Có lỗi xảy ra.";
+      updateQuick(draft.key, { status: "draft", error: text });
+      notify("error", text);
+    }
+  };
+
   const submit = (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); void send(input); };
 
   return <div className={`flex min-h-0 flex-1 flex-col ${compact ? "gap-2" : "gap-3"}`}>
@@ -191,6 +225,7 @@ export function AiAssistantChat({ address = "anh/chị", isAdmin = false, compac
               {message.role === "user" ? <p className="whitespace-pre-wrap">{message.text}</p> : <RichText text={message.text} />}
             </div>
             {message.navigation ? <Link href={message.navigation.href} className="inline-flex items-center gap-1.5 rounded-full border border-orange-200 bg-orange-50 px-3 py-1 text-xs font-semibold text-orange-800 hover:bg-orange-100"><span aria-hidden="true">↗</span>Đã mở: {message.navigation.label}</Link> : null}
+            {message.quickReports?.map((draft) => <QuickReportCard key={draft.key} draft={draft} onChange={(patch) => updateQuick(draft.key, patch)} onSave={() => void saveQuick(draft)} />)}
             {message.drafts?.map((draft) => <DraftCard key={draft.key} draft={draft} assigners={isAdmin ? assigners : null} onChange={(patch) => updateDraft(draft.key, patch)} onAssign={() => void assign(draft)} />)}
           </div>)}
           {busy ? <div className="flex items-center gap-2 text-sm text-slate-500"><span className="h-2 w-2 animate-pulse rounded-full bg-orange-500" />Trợ lý đang tra cứu…</div> : null}
@@ -202,6 +237,33 @@ export function AiAssistantChat({ address = "anh/chị", isAdmin = false, compac
           <textarea id={compact ? "assistant-dock-input" : "assistant-input"} value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void send(input); } }} rows={2} maxLength={4000} placeholder={scope === "self" ? "Hỏi về việc, chấm công của bạn… (Enter để gửi)" : "Nhập câu hỏi hoặc yêu cầu giao việc… (Enter để gửi, Shift+Enter xuống dòng)"} className="min-h-[44px] flex-1 resize-none rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-orange-400 focus:outline-none" />
           <button disabled={busy || !input.trim()} className="self-end rounded-xl bg-orange-700 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">Gửi</button>
         </form>
+  </div>;
+}
+
+function QuickReportCard({ draft, onChange, onSave }: { draft: QuickState; onChange: (patch: Partial<QuickState>) => void; onSave: () => void }) {
+  if (draft.status === "dismissed") return <p className="text-xs text-slate-500">Đã bỏ phiếu báo việc phát sinh.</p>;
+  if (draft.status === "saved") return <div className="w-full max-w-xl rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">
+    Đã lưu {draft.rows.length} việc phát sinh: {draft.rows.map((row) => `“${row.title}”`).join(", ")}. <Link href="/tasks" className="font-semibold underline">Xem danh sách việc</Link>
+  </div>;
+  const locked = draft.status === "sending";
+  const setRow = (index: number, patch: Partial<QuickReportDraftRow>) => onChange({ rows: draft.rows.map((row, rowIndex) => rowIndex === index ? { ...row, ...patch } : row), error: undefined });
+  return <div className="w-full max-w-xl rounded-xl border border-orange-200 bg-white p-3 text-sm shadow-sm">
+    <p className="mb-2 font-semibold text-orange-900">Phiếu nháp: Báo việc phát sinh <span className="font-normal text-slate-500">(chưa lưu)</span></p>
+    <div className="grid gap-3">{draft.rows.map((row, index) => <fieldset key={index} disabled={locked} className="grid gap-2 rounded-lg border border-slate-200 bg-slate-50 p-2.5">
+      <label className="grid gap-1 text-xs font-semibold text-slate-600">Nội dung việc<input value={row.title} maxLength={500} onChange={(event) => setRow(index, { title: event.target.value })} className={controlClass} /></label>
+      <div className="grid grid-cols-2 gap-2">
+        <label className="grid gap-1 text-xs font-semibold text-slate-600">Nhóm<select value={row.category} onChange={(event) => setRow(index, { category: event.target.value })} className={controlClass}>{QUICK_CATEGORIES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+        <label className="grid gap-1 text-xs font-semibold text-slate-600">Trạng thái<select value={row.status} onChange={(event) => { const status = event.target.value as QuickReportDraftRow["status"]; setRow(index, { status, completionDate: status === "done" ? row.completionDate ?? row.startDate : null }); }} className={controlClass}><option value="done">Hoàn thành</option><option value="in_progress">Đang xử lý</option></select></label>
+        <label className="grid gap-1 text-xs font-semibold text-slate-600">Ngày bắt đầu<input type="date" value={row.startDate} onChange={(event) => setRow(index, { startDate: event.target.value })} className={controlClass} /></label>
+        <label className="grid gap-1 text-xs font-semibold text-slate-600">Ngày hoàn thành<input type="date" value={row.completionDate ?? ""} disabled={row.status !== "done"} onChange={(event) => setRow(index, { completionDate: event.target.value })} className={`${controlClass} disabled:bg-slate-100`} /></label>
+      </div>
+      <label className="grid gap-1 text-xs font-semibold text-slate-600">Kết quả / ghi chú<textarea value={row.notes} maxLength={10000} onChange={(event) => setRow(index, { notes: event.target.value })} className={`${controlClass} min-h-16`} /></label>
+    </fieldset>)}</div>
+    {draft.error ? <p className="mt-2 text-xs font-semibold text-red-700">{draft.error}</p> : null}
+    <div className="mt-3 flex flex-wrap gap-2">
+      <button type="button" disabled={locked} onClick={onSave} className="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{locked ? "Đang lưu…" : "Lưu việc phát sinh"}</button>
+      <button type="button" disabled={locked} onClick={() => onChange({ status: "dismissed" })} className="rounded-lg border px-3 py-2 text-sm font-semibold text-slate-700">Bỏ phiếu</button>
+    </div>
   </div>;
 }
 

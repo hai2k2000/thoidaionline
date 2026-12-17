@@ -1,6 +1,8 @@
 // Pure rules for the leadership AI assistant (Trợ lý AI). No I/O here so the
 // rules can be unit-tested with `node --test`.
 
+import { normalizeQuickReportRow } from "./quickReportContract.mjs";
+
 export const AI_ASSISTANT_ROLES = Object.freeze(["tong_bien_tap", "admin"]);
 export const AI_ASSISTANT_MAX_HISTORY = 20;
 export const AI_ASSISTANT_MAX_MESSAGE_CHARS = 4000;
@@ -35,9 +37,9 @@ export function assistantScope(roleCode) {
 }
 
 /** Công cụ được dùng ở chế độ cá nhân (nhân viên dùng thử). */
-export const AI_ASSISTANT_SELF_TOOLS = Object.freeze(["xem_cong_viec", "chi_tiet_cong_viec", "tra_cham_cong", "tra_nghi_phep", "tra_co_so_du_lieu", "mo_trang"]);
+export const AI_ASSISTANT_SELF_TOOLS = Object.freeze(["bao_viec_phat_sinh", "xem_cong_viec", "chi_tiet_cong_viec", "tra_cham_cong", "tra_nghi_phep", "tra_co_so_du_lieu", "mo_trang"]);
 /** Trang nhân viên được nhờ mở (không có trang chỉ dành cho lãnh đạo). */
-export const AI_ASSISTANT_SELF_PAGES = Object.freeze(["tong_quan", "danh_sach_cong_viec", "bao_cao_cong_viec", "cham_cong", "lich_lam_viec", "lich_truc", "lam_viec_online", "thong_bao", "co_so_du_lieu", "chi_tiet_cong_viec", "chi_tiet_ho_so"]);
+export const AI_ASSISTANT_SELF_PAGES = Object.freeze(["bao_viec_phat_sinh", "tong_quan", "danh_sach_cong_viec", "bao_cao_cong_viec", "cham_cong", "lich_lam_viec", "lich_truc", "lam_viec_online", "thong_bao", "co_so_du_lieu", "chi_tiet_cong_viec", "chi_tiet_ho_so"]);
 
 /** Today's date (YYYY-MM-DD) in Vietnam time. */
 /** Trợ lý AI: TBT được tra thêm Sổ tài liệu và tài sản (chỉ đọc, không gồm tài liệu mật). */
@@ -73,6 +75,7 @@ export function assistantGreeting(address, now = new Date()) {
 export const AI_ASSISTANT_PAGES = Object.freeze({
   tong_quan: { path: "/", label: "Bàn làm việc" },
   danh_sach_cong_viec: { path: "/tasks", label: "Danh sách công việc" },
+  bao_viec_phat_sinh: { path: "/tasks/quick-report", label: "Báo việc phát sinh" },
   giao_viec: { path: "/tasks/assign", label: "Giao việc" },
   du_an: { path: "/projects", label: "Dự án" },
   bao_cao_cong_viec: { path: "/reports/work", label: "Báo cáo công việc" },
@@ -265,4 +268,33 @@ export function draftToAssignPayload(draft) {
     recurrenceFrequency: null,
     recurrenceEndsOn: null,
   };
+}
+
+const QUICK_CATEGORY_ALIASES = Object.freeze({ cntt: "computer", may_tinh: "computer", mang: "network", internet: "network", may_in: "printer_device", thiet_bi: "printer_device", dien: "facilities", co_so_vat_chat: "facilities", cong_van: "official_document", hanh_chinh: "administration", khac: "other" });
+
+/**
+ * Phiếu nháp "Báo việc phát sinh" do trợ lý điền. Chỉ kiểm tra và chuẩn hoá;
+ * người dùng phải bấm Lưu trên phiếu thì mới gửi /api/tasks/quick-report.
+ */
+export function validateQuickReportDraft(input, today) {
+  const items = Array.isArray(input?.viec) ? input.viec : [];
+  if (!items.length) return { ok: false, error: "Cần ít nhất một việc phát sinh." };
+  if (items.length > 10) return { ok: false, error: "Tối đa 10 việc mỗi phiếu." };
+  const rows = [];
+  for (const [index, item] of items.entries()) {
+    const status = item?.trang_thai === "dang_lam" ? "in_progress" : "done";
+    const startDate = typeof item?.ngay_bat_dau === "string" ? item.ngay_bat_dau : "";
+    const completionDate = status === "done" ? (typeof item?.ngay_hoan_thanh === "string" && item.ngay_hoan_thanh ? item.ngay_hoan_thanh : startDate) : null;
+    const rawCategory = typeof item?.nhom === "string" ? item.nhom : "other";
+    const category = QUICK_CATEGORY_ALIASES[rawCategory] ?? rawCategory;
+    if (startDate > today) return { ok: false, error: `Việc ${index + 1}: ngày bắt đầu không được sau hôm nay (${today}).` };
+    try {
+      rows.push(normalizeQuickReportRow({ title: item?.noi_dung, category, startDate, completionDate, status, notes: typeof item?.ket_qua === "string" ? item.ket_qua : "" }));
+    } catch (error) {
+      const field = error instanceof Error ? error.message : "";
+      const labels = { title: "thiếu nội dung việc", category: "nhóm việc không hợp lệ", startDate: "ngày bắt đầu phải dạng YYYY-MM-DD", completionDate: "ngày hoàn thành không hợp lệ", status: "trạng thái không hợp lệ" };
+      return { ok: false, error: `Việc ${index + 1}: ${labels[field] ?? field}.` };
+    }
+  }
+  return { ok: true, draft: { rows } };
 }

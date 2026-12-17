@@ -241,3 +241,21 @@ test("Trợ lý AI cho nhân viên dùng thử: chỉ tài khoản trong danh s�
   }
   assert.equal(policy.AI_ASSISTANT_SELF_PAGES.includes("nhan_su"), false);
 });
+
+test("Trợ lý báo việc phát sinh: phiếu nháp chuẩn hoá theo API quick-report", async () => {
+  const policy = await import("./aiAssistantPolicy.mjs");
+  assert.ok(policy.AI_ASSISTANT_SELF_TOOLS.includes("bao_viec_phat_sinh"));
+  const ok = policy.validateQuickReportDraft({ viec: [
+    { noi_dung: " Hỗ trợ dựng video sự kiện ", nhom: "other", ngay_bat_dau: "2026-12-15", trang_thai: "hoan_thanh", ket_qua: "3 tiếng" },
+    { noi_dung: "Sửa máy in tầng 2", nhom: "may_in", ngay_bat_dau: "2026-12-17", trang_thai: "dang_lam" },
+  ] }, "2026-12-17");
+  assert.equal(ok.ok, true);
+  assert.deepEqual(ok.draft.rows[0], { title: "Hỗ trợ dựng video sự kiện", category: "other", startDate: "2026-12-15", completionDate: "2026-12-15", status: "done", notes: "3 tiếng" });
+  assert.equal(ok.draft.rows[1].category, "printer_device");
+  assert.equal(ok.draft.rows[1].completionDate, null);
+  assert.equal(policy.validateQuickReportDraft({ viec: [{ noi_dung: "X", ngay_bat_dau: "2026-12-20", trang_thai: "hoan_thanh" }] }, "2026-12-17").ok, false);
+  assert.equal(policy.validateQuickReportDraft({ viec: [{ noi_dung: "", ngay_bat_dau: "2026-12-17", trang_thai: "hoan_thanh" }] }, "2026-12-17").ok, false);
+  assert.equal(policy.validateQuickReportDraft({ viec: [] }, "2026-12-17").ok, false);
+  const nav = policy.buildAssistantNavigation({ trang: "bao_viec_phat_sinh" });
+  assert.equal(nav.href, "/tasks/quick-report");
+});

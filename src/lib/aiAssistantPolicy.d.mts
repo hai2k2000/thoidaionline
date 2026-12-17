@@ -49,3 +49,7 @@ export declare function parsePilotUserIds(raw: string | null | undefined): strin
 export declare function assistantScope(roleCode: string | null | undefined): "leader" | "self";
 export declare const AI_ASSISTANT_SELF_TOOLS: readonly string[];
 export declare const AI_ASSISTANT_SELF_PAGES: readonly string[];
+
+export type QuickReportDraftRow = { title: string; category: string; startDate: string; completionDate: string | null; status: "in_progress" | "done"; notes: string };
+export type QuickReportDraft = { rows: QuickReportDraftRow[] };
+export declare function validateQuickReportDraft(input: unknown, today: string): { ok: true; draft: QuickReportDraft } | { ok: false; error: string };
