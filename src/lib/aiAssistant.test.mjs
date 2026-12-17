@@ -278,3 +278,17 @@ test("Trợ lý xuất Báo cáo công việc: phiếu chuẩn hoá theo API /ap
   const shell = fs.readFileSync(new URL("../components/AiAssistantShell.tsx", import.meta.url), "utf8");
   assert.match(shell, /fetch\("\/api\/tasks\/report\/docx"/);
 });
+
+test("Trợ lý báo tiến độ và xin nghỉ: phiếu nháp hợp lệ theo API", async () => {
+  const policy = await import("./aiAssistantPolicy.mjs");
+  for (const tool of ["bao_tien_do", "xin_nghi"]) assert.ok(policy.AI_ASSISTANT_SELF_TOOLS.includes(tool));
+  const id = "11111111-1111-4111-8111-111111111111";
+  const progress = policy.validateProgressDraft({ cong_viec_id: id, ten_viec: "Gia hạn", tinh_trang: "sap_xong", noi_dung: " Xong 80% " }, "2026-12-17");
+  assert.deepEqual(progress.draft, { taskId: id, taskTitle: "Gia hạn", reportedOn: "2026-12-17", reportStatus: "nearly_done", progressText: "Xong 80%", blockers: "" });
+  assert.equal(policy.validateProgressDraft({ cong_viec_id: id, tinh_trang: "vuong_mac", noi_dung: "x" }, "2026-12-17").ok, false);
+  assert.equal(policy.validateProgressDraft({ cong_viec_id: "abc", noi_dung: "x" }, "2026-12-17").ok, false);
+  const leave = policy.validateLeaveDraft({ loai: "viec_rieng", tu_ngay: "2026-12-18", buoi_bat_dau: "chieu", ly_do: "Việc gia đình" });
+  assert.deepEqual(leave.draft, { startDate: "2026-12-18", endDate: "2026-12-18", startPeriod: "afternoon", endPeriod: "afternoon", leaveType: "personal", reason: "Việc gia đình" });
+  assert.equal(policy.validateLeaveDraft({ loai: "phep_nam", tu_ngay: "2026-12-20", den_ngay: "2026-12-18", ly_do: "abc" }).ok, false);
+  assert.equal(policy.validateLeaveDraft({ loai: "xx", tu_ngay: "2026-12-20", ly_do: "abc" }).ok, false);
+});

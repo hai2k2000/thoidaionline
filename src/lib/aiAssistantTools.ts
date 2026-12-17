@@ -24,6 +24,10 @@ import {
   type QuickReportDraft,
   normalizeTaskReportDraft,
   type TaskReportDraft,
+  validateProgressDraft,
+  validateLeaveDraft,
+  type ProgressDraft,
+  type LeaveDraft,
 } from "@/lib/aiAssistantPolicy.mjs";
 
 type Options = Extract<Awaited<ReturnType<typeof taskAssignmentRepository.options>>, { ok: true }>;
@@ -41,6 +45,9 @@ export type AssistantToolContext = {
   quickReports?: QuickReportDraft[];
   /** Phiếu xuất Báo cáo công việc (file Word) để người dùng xem và bấm tải. */
   taskReports?: TaskReportDraft[];
+  /** Phiếu nháp báo tiến độ / đơn xin nghỉ; người dùng bấm Gửi mới ghi. */
+  progressReports?: ProgressDraft[];
+  leaveRequests?: LeaveDraft[];
   /** Trang cần mở trên màn hình chính sau lượt trả lời (lần gọi mo_trang cuối cùng). */
   navigation?: AssistantNavigation;
   options?: Options;
@@ -209,6 +216,33 @@ const quickReportTools: Anthropic.Beta.BetaTool[] = [
   },
 ];
 
+const selfServiceTools: Anthropic.Beta.BetaTool[] = [
+  {
+    name: "bao_tien_do",
+    description: "Tạo phiếu NHÁP báo cáo tiến độ cho một việc người dùng đang làm (giống ô Báo cáo tiến độ ở trang chi tiết việc). Tra xem_cong_viec để lấy id trước. Phiếu hiện trong khung chat; người dùng bấm Gửi mới ghi. Chưa rõ việc nào thì hỏi lại.",
+    input_schema: object({
+      cong_viec_id: uuid,
+      ten_viec: { type: "string" },
+      tinh_trang: { type: "string", enum: ["dang_lam", "vuong_mac", "dang_cho", "sap_xong"] },
+      noi_dung: { type: "string", description: "Đã làm được gì, kết quả, % nếu người dùng nói." },
+      vuong_mac: { type: "string", description: "Bắt buộc khi tinh_trang = vuong_mac." },
+      ngay: { ...date, description: "Ngày báo cáo; bỏ trống là hôm nay." },
+    }, ["cong_viec_id", "noi_dung"]),
+  },
+  {
+    name: "xin_nghi",
+    description: "Tạo đơn NHÁP xin nghỉ phép hoặc đi công tác cho chính người dùng (giống trang Chấm công > Nghỉ phép). Quy \"chiều thứ Sáu\", \"mai\" ra ngày cụ thể. Đơn hiện trong khung chat; người dùng bấm Gửi đơn mới gửi đi duyệt. Thiếu lý do hoặc loại thì hỏi lại.",
+    input_schema: object({
+      loai: { type: "string", enum: ["phep_nam", "om", "khong_luong", "viec_rieng", "cong_tac"] },
+      tu_ngay: date,
+      den_ngay: { ...date, description: "Bỏ trống nếu nghỉ một ngày." },
+      buoi_bat_dau: { type: "string", enum: ["ca_ngay", "sang", "chieu"] },
+      buoi_ket_thuc: { type: "string", enum: ["ca_ngay", "sang", "chieu"] },
+      ly_do: { type: "string" },
+    }, ["loai", "tu_ngay", "ly_do"]),
+  },
+];
+
 const taskReportTools: Anthropic.Beta.BetaTool[] = [
   {
     name: "xuat_bao_cao_cong_viec",
@@ -268,10 +302,11 @@ const assetTools: Anthropic.Beta.BetaTool[] = [
 export function toolsForModules(modules: readonly string[], scope: "leader" | "self" = "leader", canQuickReport = false) {
   const quick = canQuickReport ? quickReportTools : [];
   if (scope === "self") {
-    return [...assistantTools, ...quick, ...taskReportTools, ...navigationTools, ...databaseTools].filter((tool) => AI_ASSISTANT_SELF_TOOLS.includes(tool.name));
+    return [...assistantTools, ...quick, ...selfServiceTools, ...taskReportTools, ...navigationTools, ...databaseTools].filter((tool) => AI_ASSISTANT_SELF_TOOLS.includes(tool.name));
   }
   return [
     ...quick,
+    ...selfServiceTools,
     ...taskReportTools,
     ...assistantTools,
     ...navigationTools,
@@ -873,6 +908,19 @@ export async function runAssistantTool(name: string, rawInput: unknown, context:
         return context.modules.includes("documents") ? await documents(input, context) : failure("Vai trò này không được tra sổ tài liệu.");
       case "tra_tai_san":
         return context.modules.includes("assets") ? await assets(input, context) : failure("Vai trò này không được tra tài sản.");
+      case "bao_tien_do": {
+        const result = validateProgressDraft(input, context.today);
+        if (!result.ok) return failure(result.error);
+        if (!(await canSeeOwnTask(result.draft.taskId, context.actor.id))) return failure("Không tìm thấy việc này trong việc của người dùng.");
+        context.progressReports = [...(context.progressReports ?? []), result.draft].slice(-3);
+        return json({ ket_qua: "Đã hiện phiếu báo tiến độ trong khung chat. CHƯA gửi cho tới khi người dùng bấm Gửi.", phieu: result.draft });
+      }
+      case "xin_nghi": {
+        const result = validateLeaveDraft(input);
+        if (!result.ok) return failure(result.error);
+        context.leaveRequests = [result.draft];
+        return json({ ket_qua: "Đã hiện đơn nháp trong khung chat. CHƯA gửi cho tới khi người dùng bấm Gửi đơn.", don: result.draft });
+      }
       case "xuat_bao_cao_cong_viec": {
         const monday = (day: string) => { const value = new Date(`${day}T00:00:00Z`); value.setUTCDate(value.getUTCDate() - (value.getUTCDay() + 6) % 7); return value.toISOString().slice(0, 10); };
         const plusDays = (day: string, days: number) => new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
