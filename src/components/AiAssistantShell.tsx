@@ -113,7 +113,7 @@ export default function AiAssistantShell({ userLabel }: { userLabel: string }) {
             <p className="mt-1 text-sm text-slate-500">Ví dụ: “Giao Lan viết bài phỏng vấn ông X, hạn thứ Sáu, ưu tiên cao”.</p>
             <div className="mt-4 grid gap-2 sm:grid-cols-2">{SUGGESTIONS.map((item) => <button key={item} type="button" onClick={() => void send(item)} className="rounded-xl border border-orange-200 bg-orange-50 px-3 py-2 text-left text-sm font-medium text-orange-900 hover:bg-orange-100">{item}</button>)}</div>
           </div> : messages.map((message) => <div key={message.id} className={`flex flex-col gap-2 ${message.role === "user" ? "items-end" : "items-start"}`}>
-            <div className={`max-w-[92%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed sm:max-w-[80%] ${message.role === "user" ? "bg-orange-600 text-white" : message.failed ? "border border-red-200 bg-red-50 text-red-800" : "bg-slate-100 text-slate-900"}`}>
+            <div className={`max-w-[92%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed sm:max-w-[80%] ${message.role === "user" ? "bg-orange-700 text-white" : message.failed ? "border border-red-200 bg-red-50 text-red-800" : "bg-slate-100 text-slate-900"}`}>
               {message.role === "user" ? <p className="whitespace-pre-wrap">{message.text}</p> : <RichText text={message.text} />}
             </div>
             {message.drafts?.map((draft) => <DraftCard key={draft.key} draft={draft} onChange={(patch) => updateDraft(draft.key, patch)} onAssign={() => void assign(draft)} />)}
@@ -125,7 +125,7 @@ export default function AiAssistantShell({ userLabel }: { userLabel: string }) {
         <form onSubmit={submit} className="sticky bottom-2 flex gap-2 rounded-2xl border bg-white p-2 shadow-sm">
           <label className="sr-only" htmlFor="assistant-input">Nội dung hỏi trợ lý</label>
           <textarea id="assistant-input" value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void send(input); } }} rows={2} maxLength={4000} placeholder="Nhập câu hỏi hoặc yêu cầu giao việc… (Enter để gửi, Shift+Enter xuống dòng)" className="min-h-[44px] flex-1 resize-none rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-orange-400 focus:outline-none" />
-          <button disabled={busy || !input.trim()} className="self-end rounded-xl bg-orange-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">Gửi</button>
+          <button disabled={busy || !input.trim()} className="self-end rounded-xl bg-orange-700 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">Gửi</button>
         </form>
       </main>
     </div>
@@ -157,7 +157,7 @@ function DraftCard({ draft, onChange, onAssign }: { draft: DraftState; onChange:
       </dl>
       {draft.error ? <p role="alert" className="text-sm text-red-700">{draft.error}</p> : null}
       <div className="flex gap-2">
-        <button type="button" disabled={locked} onClick={onAssign} className="flex-1 rounded-lg bg-orange-600 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">{locked ? "Đang giao…" : "Giao việc"}</button>
+        <button type="button" disabled={locked} onClick={onAssign} className="flex-1 rounded-lg bg-orange-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">{locked ? "Đang giao…" : "Giao việc"}</button>
         <button type="button" disabled={locked} onClick={() => onChange({ status: "dismissed" })} className="rounded-lg border px-3 py-2 text-sm font-semibold text-slate-700 disabled:opacity-50">Bỏ phiếu</button>
       </div>
     </div>

@@ -123,7 +123,7 @@ test("every compatibility route has a deterministic target", () => {
 test("admin and employee primary navigation preserve the seven requested groups", () => {
   const groups = [
     ["announcements"],
-    ["assign", "tasks", "projects", "work-report", "department-plan", "weekly-report", "evaluations", "evaluation-summary"],
+    ["assign", "assistant", "tasks", "projects", "work-report", "department-plan", "weekly-report", "evaluations", "evaluation-summary"],
     ["attendance", "attendance-admin"],
     ["work-schedule", "work-schedule-leader", "work-schedule-staff", "duty-schedule", "online-work"],
     ["my-assets", "assets", "asset-status-requests"],
