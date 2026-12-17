@@ -143,3 +143,12 @@ test("TBT gets read-only documents and assets in the assistant; others unchanged
   const tools = (await import("node:fs")).readFileSync(new URL("./aiAssistantTools.ts", import.meta.url), "utf8");
   assert.match(tools, /\.neq\("confidentiality", "secret"\)/);
 });
+
+test("database lookup tool reuses the per-actor visible search and returns record links only", async () => {
+  const tools = (await import("node:fs")).readFileSync(new URL("./aiAssistantTools.ts", import.meta.url), "utf8");
+  assert.match(tools, /name: "tra_co_so_du_lieu"/);
+  assert.match(tools, /case "tra_co_so_du_lieu":\s*return await databaseRecords/);
+  assert.match(tools, /listVisibleDatabaseRecords\(\{\s*id: context\.actor\.id/);
+  assert.match(tools, /link: `\/database\/records\/\$\{row\.id\}`/);
+  assert.doesNotMatch(tools, /db_record_files.*download/);
+});
