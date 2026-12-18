@@ -96,7 +96,6 @@ test("globals avoids transition all and keeps touch-friendly mobile selectors", 
   assert.match(globals, /overflow-wrap:\s*break-word/);
   assert.match(globals, /\.mobile-fab-offset/);
   assert.doesNotMatch(globals, /\.fixed\.bottom-4\.right-4/);
-  assert.match(read("src/components/HelpBot.tsx"), /mobile-fab-offset/);
 });
 
 test("shared hover controls are desktop-only, reduced-motion safe, and exclude navigation", () => {

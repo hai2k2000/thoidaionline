@@ -10,8 +10,6 @@ import { getPhase2Navigation, isNavigationActive, type Phase2Navigation } from "
 import { useAuth } from "@/lib/auth";
 import { canUseJournalism } from "@/lib/journalismScope.mjs";
 import NotificationBell from "@/components/NotificationBell";
-import HelpBot from "@/components/HelpBot";
-import { AI_ASSISTANT_DOCK_ROLES } from "@/lib/aiAssistantPolicy.mjs";
 import { usePathname } from "next/navigation";
 import { getMobileNavigation, isMobileNavigationActive, isMobileKeyboardOpen, isVisibleMobileOverlay } from "@/components/mobileNavigation";
 import { createPortal } from "react-dom";
@@ -377,7 +375,6 @@ export default function AppNav({ currentPath, userLabel }: AppNavProps) {
       <div className="desktop-notifications fixed right-4 top-4 z-[60] hidden items-center gap-2 lg:flex">
         <InstallAppLink />{!isCollaboratorRole(user?.role_code) && <NotificationBell />}
       </div>
-      {!isCollaboratorRole(user?.role_code) && !AI_ASSISTANT_DOCK_ROLES.includes(user?.role_code ?? "") && !user?.ai_assistant_pilot && <HelpBot />}
       <div className="mobile-app-bar mb-3 lg:hidden">
         <div className="min-w-0">
           <p className="text-xs font-extrabold uppercase tracking-[0.16em] text-orange-700">Thời Đại Work</p>
@@ -436,7 +433,6 @@ export default function AppNav({ currentPath, userLabel }: AppNavProps) {
             className="mobile-menu-sheet fixed inset-x-0 bottom-0 z-[81] max-h-[88dvh] overflow-y-auto rounded-t-3xl bg-white pb-[env(safe-area-inset-bottom)] shadow-2xl lg:hidden"
           >
             <div className="sticky top-0 z-10 flex items-center justify-between border-b bg-white px-4 py-2"><h2 className="font-bold">Thêm</h2><button type="button" onClick={restoreMenuFocus} className="min-h-11 min-w-11 rounded-lg px-3 font-semibold">Đóng</button></div>
-            {mobileNavigation.showHelp ? <button type="button" onClick={() => { setMobileOpen(false); window.dispatchEvent(new CustomEvent("thoidai:open-help")); }} className="mx-4 mt-3 flex min-h-11 items-center gap-2 rounded-xl px-3 text-sm font-semibold text-slate-700 hover:bg-orange-50"><svg aria-hidden="true" viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2"><path d="M20 11.5a7.5 7.5 0 0 1-8 7.5 8.6 8.6 0 0 1-3.4-.7L4 20l1.7-3.6A7.5 7.5 0 1 1 20 11.5Z" /><path d="M8 11h.01M12 11h.01M16 11h.01" /></svg>Trợ giúp</button> : null}
             <NavContent
               currentPath={currentPath}
               navigation={mobileNavigation.menu}
