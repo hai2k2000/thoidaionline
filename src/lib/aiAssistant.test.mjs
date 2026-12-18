@@ -32,12 +32,11 @@ const options = {
 };
 const base = { title: "Phỏng vấn ông X", requirements: ["Bài 1.500 chữ", "Có ảnh"], departmentId: DEP_A, assigneeId: LAN, dueDate: "2026-12-20" };
 
-test("every staff role can use the assistant, collaborators and empty roles cannot", () => {
-  for (const role of ["tong_bien_tap", "admin", "pho_tong_bien_tap", "truong_phong", "phong_vien", "nhan_vien", "tbt_read_only"]) {
-    assert.equal(canUseAiAssistant(role), true, role);
-  }
-  for (const role of ["cong_tac_vien", "", "  ", undefined, null]) {
-    assert.equal(canUseAiAssistant(role), false, String(role));
+test("only Tổng biên tập and admin can use the assistant", () => {
+  assert.equal(canUseAiAssistant("tong_bien_tap"), true);
+  assert.equal(canUseAiAssistant("admin"), true);
+  for (const role of ["pho_tong_bien_tap", "truong_phong", "phong_vien", "tbt_read_only", "", undefined]) {
+    assert.equal(canUseAiAssistant(role), false, role);
   }
 });
 
@@ -226,15 +225,14 @@ test("AI chấm điểm: chuẩn hoá gợi ý và mở phiếu chấm", async (
   assert.equal(nav.href, "/tasks/11111111-1111-4111-8111-111111111111?aiScore=1");
 });
 
-test("Trợ lý AI cho nhân viên: mọi vai trò trừ cộng tác viên, danh sách dùng thử vẫn được, chế độ cá nhân", async () => {
+test("Trợ lý AI cho nhân viên dùng thử: chỉ tài khoản trong danh sách, chế độ cá nhân", async () => {
   const policy = await import("./aiAssistantPolicy.mjs");
   const id = "AAAAAAAA-1111-4111-8111-111111111111";
   const pilots = policy.parsePilotUserIds(` ${id}, khong-hop-le ;bbbbbbbb-2222-4222-8222-222222222222`);
   assert.deepEqual(pilots, [id.toLowerCase(), "bbbbbbbb-2222-4222-8222-222222222222"]);
   assert.equal(policy.canUseAiAssistant("nhan_vien", id, pilots), true);
-  assert.equal(policy.canUseAiAssistant("cong_tac_vien", id, pilots), true);
-  assert.equal(policy.canUseAiAssistant("cong_tac_vien", "cccccccc-3333-4333-8333-333333333333", pilots), false);
-  assert.equal(policy.canUseAiAssistant("nhan_vien"), true);
+  assert.equal(policy.canUseAiAssistant("nhan_vien", "cccccccc-3333-4333-8333-333333333333", pilots), false);
+  assert.equal(policy.canUseAiAssistant("nhan_vien"), false);
   assert.equal(policy.canUseAiAssistant("tong_bien_tap"), true);
   assert.equal(policy.assistantScope("nhan_vien"), "self");
   assert.equal(policy.assistantScope("admin"), "leader");
