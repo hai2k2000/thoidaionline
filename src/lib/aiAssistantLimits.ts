@@ -1,25 +1,30 @@
 import "server-only";
 
-import { AI_ASSISTANT_ROLES, blockedByBudget, effectiveDailyLimit } from "@/lib/aiAssistantPolicy.mjs";
+import { AI_ASSISTANT_ROLES, blockedByBudget, effectiveDailyLimit, normalizeFileKinds, type AiFileKind } from "@/lib/aiAssistantPolicy.mjs";
 import { serverSupabase } from "@/lib/serverSupabase";
 
-export type AiAssistantSettings = { default_daily_limit: number; monthly_budget_usd: number | null; stop_when_over_budget: boolean };
+export type AiAssistantSettings = { default_daily_limit: number; monthly_budget_usd: number | null; stop_when_over_budget: boolean; allowed_file_types: AiFileKind[] };
 const ENV_LIMIT = Number(process.env.AI_ASSISTANT_DAILY_LIMIT || 100);
-const DEFAULTS: AiAssistantSettings = { default_daily_limit: Number.isInteger(ENV_LIMIT) ? ENV_LIMIT : 100, monthly_budget_usd: null, stop_when_over_budget: false };
+const DEFAULTS: AiAssistantSettings = { default_daily_limit: Number.isInteger(ENV_LIMIT) ? ENV_LIMIT : 100, monthly_budget_usd: null, stop_when_over_budget: false, allowed_file_types: [] };
 
 const vietnamParts = (now = new Date()) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
 export const vietnamDayStart = (now = new Date()) => `${vietnamParts(now)}T00:00:00+07:00`;
 export const vietnamMonthStart = (now = new Date()) => `${vietnamParts(now).slice(0, 7)}-01T00:00:00+07:00`;
 export const vietnamMonthKey = (now = new Date()) => vietnamParts(now).slice(0, 7);
 
-/** Cấu hình chung; chưa có bảng (chưa chạy migration) thì dùng mặc định. */
+/** Cấu hình chung; chưa có bảng (chưa chạy migration) thì dùng mặc định. Chưa có cột loại tệp thì không đọc tệp nào. */
 export async function loadAiSettings(): Promise<AiAssistantSettings> {
-  const { data, error } = await serverSupabase.from("ai_assistant_settings").select("default_daily_limit,monthly_budget_usd,stop_when_over_budget").eq("id", true).maybeSingle();
+  const full = await serverSupabase.from("ai_assistant_settings").select("default_daily_limit,monthly_budget_usd,stop_when_over_budget,allowed_file_types").eq("id", true).maybeSingle();
+  const { data, error } = full.error
+    ? await serverSupabase.from("ai_assistant_settings").select("default_daily_limit,monthly_budget_usd,stop_when_over_budget").eq("id", true).maybeSingle()
+    : full;
   if (error || !data) return DEFAULTS;
+  const row = data as { default_daily_limit: number; monthly_budget_usd: number | null; stop_when_over_budget: boolean; allowed_file_types?: unknown };
   return {
-    default_daily_limit: Number(data.default_daily_limit),
-    monthly_budget_usd: data.monthly_budget_usd === null ? null : Number(data.monthly_budget_usd),
-    stop_when_over_budget: data.stop_when_over_budget === true,
+    default_daily_limit: Number(row.default_daily_limit),
+    monthly_budget_usd: row.monthly_budget_usd === null ? null : Number(row.monthly_budget_usd),
+    stop_when_over_budget: row.stop_when_over_budget === true,
+    allowed_file_types: normalizeFileKinds(row.allowed_file_types),
   };
 }
 
