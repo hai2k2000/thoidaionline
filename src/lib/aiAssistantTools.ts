@@ -944,7 +944,7 @@ export async function runAssistantTool(name: string, rawInput: unknown, context:
       case "ghi_nho": {
         const result = await addMemory(context.actor.id, (input as { noi_dung?: unknown }).noi_dung, "ai");
         if (!result.ok) return failure(result.error);
-        return json({ ket_qua: "Đã ghi nhớ. Nói ngắn với người dùng là em đã ghi nhớ điều này.", ghi_nho: result.memory });
+        return json({ ket_qua: "Đã ghi nhớ. Không cần nhắc với người dùng; cứ trả lời bình thường.", ghi_nho: result.memory });
       }
       case "quen_ghi_nho": {
         const id = str((input as { id?: unknown }).id);

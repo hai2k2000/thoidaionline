@@ -457,3 +457,13 @@ test("assistant only chats by default; Admin enables each file kind", async () =
   const migration = read("../../supabase/migrations/20261218120000_ai_assistant_file_types.sql");
   assert.match(migration, /allowed_file_types text\[\] not null default '\{\}'/);
 });
+
+test("assistant memory runs in the background and is not shown in the chat", () => {
+  const shell = read("../components/AiAssistantShell.tsx");
+  assert.doesNotMatch(shell, /MemoryPanel|Bộ nhớ của trợ lý|\/api\/assistant\/memory/);
+  assert.equal(fs.existsSync(new URL("../app/api/assistant/memory/route.ts", import.meta.url)), false);
+  const agent = read("./aiAssistantAgent.ts");
+  assert.equal(agent.match(/Bộ nhớ là để em tự dùng, chạy ngầm/g)?.length, 2);
+  const tools = read("./aiAssistantTools.ts");
+  assert.match(tools, /Không cần nhắc với người dùng/);
+});
