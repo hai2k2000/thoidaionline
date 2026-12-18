@@ -1,5 +1,5 @@
 import { apiError, apiJson, readJsonObject, requireMutationActor, requireReadActor } from "@/lib/serverApi";
-import { AI_ASSISTANT_ROLES, effectiveDailyLimit, normalizeFileKinds, parsePilotUserIds } from "@/lib/aiAssistantPolicy.mjs";
+import { AI_ASSISTANT_ROLES, canUseAiAssistant, effectiveDailyLimit, normalizeFileKinds, parsePilotUserIds } from "@/lib/aiAssistantPolicy.mjs";
 import { loadAiSettings, loadChatLogs, totalCost, vietnamDayStart } from "@/lib/aiAssistantLimits";
 import { serverSupabase } from "@/lib/serverSupabase";
 
@@ -67,7 +67,7 @@ export async function GET() {
         departmentName: row.departments?.name ?? null,
         leader,
         viaEnv,
-        enabled: leader || viaEnv || row.ai_assistant_enabled === true,
+        enabled: canUseAiAssistant(roleCode, row.id, pilots) || row.ai_assistant_enabled === true,
         toggled: row.ai_assistant_enabled === true,
         usage: counts.get(row.id) ?? { questions: 0, drafts: 0 },
         costUsd: Math.round((costs.get(row.id) ?? 0) * 10000) / 10000,

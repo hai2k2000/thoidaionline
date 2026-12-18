@@ -2,6 +2,7 @@
 // rules can be unit-tested with `node --test`.
 
 import { normalizeQuickReportRow } from "./quickReportContract.mjs";
+import { isCollaboratorRole } from "./collaboratorRole.mjs";
 
 export const AI_ASSISTANT_ROLES = Object.freeze(["tong_bien_tap", "admin"]);
 export const AI_ASSISTANT_MAX_HISTORY = 20;
@@ -12,8 +13,8 @@ const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
 const PRIORITIES = ["low", "normal", "high", "urgent"];
 
-/** Ô trợ lý ở góc màn hình: chỉ Tổng biên tập, tự mở lần đầu mỗi phiên, ẩn ở trang Trợ lý AI và trang đăng nhập. */
-export const AI_ASSISTANT_DOCK_ROLES = Object.freeze(["tong_bien_tap"]);
+/** Ô trợ lý ở góc màn hình: lãnh đạo luôn có; nhân viên khác có khi được dùng (pilot = true). Ẩn ở trang Trợ lý AI và trang đăng nhập. */
+export const AI_ASSISTANT_DOCK_ROLES = Object.freeze(["tong_bien_tap", "admin"]);
 
 export function showAiAssistantDock(roleCode, pathname, pilot = false) {
   if (!AI_ASSISTANT_DOCK_ROLES.includes(roleCode) && pilot !== true) return false;
@@ -21,8 +22,10 @@ export function showAiAssistantDock(roleCode, pathname, pilot = false) {
   return !["/assistant", "/login", "/forgot-password", "/reset-password"].some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
 }
 
+/** Mọi tài khoản có vai trò, trừ cộng tác viên, đều dùng được Trợ lý AI (thay cho nút Trợ giúp cũ). */
 export function canUseAiAssistant(roleCode, userId = null, pilotUserIds = []) {
   if (AI_ASSISTANT_ROLES.includes(String(roleCode ?? ""))) return true;
+  if (String(roleCode ?? "").trim() && !isCollaboratorRole(roleCode)) return true;
   return typeof userId === "string" && pilotUserIds.includes(userId.toLowerCase());
 }
 
