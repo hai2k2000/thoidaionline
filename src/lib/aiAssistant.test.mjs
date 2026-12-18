@@ -435,3 +435,25 @@ test("assistant offers to send unsolved problems to Admin and only Admin gets sy
   const status = read("./aiAssistantSystemStatus.ts");
   assert.doesNotMatch(status, /process\.env\.[A-Z_]*(KEY|SECRET|TOKEN)/);
 });
+
+test("assistant only chats by default; Admin enables each file kind", async () => {
+  const { fileAllowed, fileKindOf, normalizeFileKinds, AI_FILE_KINDS } = await import("./aiAssistantPolicy.mjs");
+  assert.deepEqual([...AI_FILE_KINDS], ["word", "excel", "image", "pdf"]);
+  assert.equal(fileAllowed("application/pdf", []), false);
+  assert.equal(fileAllowed("application/pdf", ["pdf"]), true);
+  assert.equal(fileAllowed("image/png", ["pdf", "word"]), false);
+  assert.equal(fileKindOf("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"), "excel");
+  assert.equal(fileKindOf("text/plain"), "word");
+  assert.equal(fileKindOf("application/zip"), null);
+  assert.deepEqual(normalizeFileKinds(["pdf", "x", "word", "pdf"]), ["word", "pdf"]);
+  assert.deepEqual(normalizeFileKinds(null), []);
+  const limits = read("./aiAssistantLimits.ts");
+  assert.match(limits, /allowed_file_types: \[\] \}/);
+  const route = read("../app/api/assistant/chat/route.ts");
+  assert.match(route, /if \(!fileAllowed\(attachment\.mediaType, allowed\)\)/);
+  assert.match(route, /code: "file_not_allowed"/);
+  const shell = read("../components/AiAssistantShell.tsx");
+  assert.match(shell, /\{canAttach \? <button/);
+  const migration = read("../../supabase/migrations/20261218120000_ai_assistant_file_types.sql");
+  assert.match(migration, /allowed_file_types text\[\] not null default '\{\}'/);
+});

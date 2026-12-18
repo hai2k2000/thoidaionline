@@ -431,3 +431,34 @@ export function validateMemoryNote(input) {
   if (/mật khẩu|mat khau|password|\botp\b|mã xác (thực|nhận)/i.test(content)) return { ok: false, error: "Không ghi nhớ mật khẩu hay mã xác thực." };
   return { ok: true, content };
 }
+
+/**
+ * Đọc tệp đính kèm: mặc định TẮT, trợ lý chỉ chat. Admin bật từng loại ở trang Quản lý Trợ lý AI.
+ * word = .docx và tệp văn bản (.txt, .md); excel = .xlsx; image = ảnh; pdf = PDF.
+ */
+export const AI_FILE_KINDS = Object.freeze(["word", "excel", "image", "pdf"]);
+export const AI_FILE_KIND_LABELS = Object.freeze({ word: "Word", excel: "Excel", image: "Ảnh", pdf: "PDF" });
+const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+const DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+export const AI_FILE_MEDIA_TYPES = Object.freeze({
+  word: Object.freeze([DOCX_TYPE, "text/plain", "text/markdown"]),
+  excel: Object.freeze([XLSX]),
+  image: Object.freeze(["image/png", "image/jpeg", "image/webp", "image/gif"]),
+  pdf: Object.freeze(["application/pdf"]),
+});
+export const AI_FILE_EXTENSIONS = Object.freeze({ word: Object.freeze([".docx", ".txt", ".md"]), excel: Object.freeze([".xlsx"]), image: Object.freeze([".png", ".jpg", ".jpeg", ".webp", ".gif"]), pdf: Object.freeze([".pdf"]) });
+
+export function fileKindOf(mediaType) {
+  return AI_FILE_KINDS.find((kind) => AI_FILE_MEDIA_TYPES[kind].includes(mediaType)) ?? null;
+}
+
+/** Danh sách loại tệp hợp lệ, không trùng, đúng thứ tự; giá trị lạ bị bỏ. */
+export function normalizeFileKinds(raw) {
+  if (!Array.isArray(raw)) return [];
+  return AI_FILE_KINDS.filter((kind) => raw.includes(kind));
+}
+
+export function fileAllowed(mediaType, allowedKinds) {
+  const kind = fileKindOf(mediaType);
+  return Boolean(kind) && normalizeFileKinds(allowedKinds).includes(kind);
+}

@@ -1,5 +1,5 @@
 import { apiError, apiJson, readJsonObject, requireMutationActor, requireReadActor } from "@/lib/serverApi";
-import { AI_ASSISTANT_ROLES, effectiveDailyLimit, parsePilotUserIds } from "@/lib/aiAssistantPolicy.mjs";
+import { AI_ASSISTANT_ROLES, effectiveDailyLimit, normalizeFileKinds, parsePilotUserIds } from "@/lib/aiAssistantPolicy.mjs";
 import { loadAiSettings, loadChatLogs, totalCost, vietnamDayStart } from "@/lib/aiAssistantLimits";
 import { serverSupabase } from "@/lib/serverSupabase";
 
@@ -123,7 +123,9 @@ export async function PUT(request: Request) {
   if (!Number.isInteger(limit) || (limit as number) < 0 || (limit as number) > 10000) return apiError("invalid_request", 400);
   if (budget !== null && (typeof budget !== "number" || !Number.isFinite(budget) || budget < 0 || budget > 100000)) return apiError("invalid_request", 400);
   if (typeof stop !== "boolean") return apiError("invalid_request", 400);
-  const row = { id: true, default_daily_limit: limit as number, monthly_budget_usd: budget === null ? null : Math.round((budget as number) * 100) / 100, stop_when_over_budget: stop, updated_at: new Date().toISOString(), updated_by: guard.actor.id };
+  const fileTypes = body?.allowedFileTypes;
+  if (fileTypes !== undefined && (!Array.isArray(fileTypes) || normalizeFileKinds(fileTypes).length !== fileTypes.length)) return apiError("invalid_request", 400);
+  const row = { id: true, default_daily_limit: limit as number, monthly_budget_usd: budget === null ? null : Math.round((budget as number) * 100) / 100, stop_when_over_budget: stop, ...(fileTypes !== undefined ? { allowed_file_types: normalizeFileKinds(fileTypes) } : {}), updated_at: new Date().toISOString(), updated_by: guard.actor.id };
   const { error } = await serverSupabase.from("ai_assistant_settings").upsert(row, { onConflict: "id" });
   if (error) return apiError("service_unavailable", 503);
   await serverSupabase.from("audit_logs").insert({ actor_id: guard.actor.id, module: "ai_assistant", entity_type: "settings", action: "update", new_data: row });

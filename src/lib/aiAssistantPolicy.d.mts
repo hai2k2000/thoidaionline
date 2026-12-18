@@ -79,3 +79,12 @@ export declare function effectiveDailyLimit(personal: number | null | undefined,
 export declare function blockedByBudget(settings: { stop_when_over_budget?: boolean; monthly_budget_usd?: number | string | null } | null | undefined, monthCost: number, isLeader: boolean): boolean;
 export declare const AI_ASSISTANT_MAX_MEMORIES: number;
 export declare function validateMemoryNote(input: unknown): { ok: true; content: string } | { ok: false; error: string };
+
+export type AiFileKind = "word" | "excel" | "image" | "pdf";
+export declare const AI_FILE_KINDS: readonly AiFileKind[];
+export declare const AI_FILE_KIND_LABELS: Readonly<Record<AiFileKind, string>>;
+export declare const AI_FILE_MEDIA_TYPES: Readonly<Record<AiFileKind, readonly string[]>>;
+export declare const AI_FILE_EXTENSIONS: Readonly<Record<AiFileKind, readonly string[]>>;
+export declare function fileKindOf(mediaType: string): AiFileKind | null;
+export declare function normalizeFileKinds(raw: unknown): AiFileKind[];
+export declare function fileAllowed(mediaType: string, allowedKinds: readonly string[] | null | undefined): boolean;

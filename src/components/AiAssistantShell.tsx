@@ -8,22 +8,23 @@ import { useAuth } from "@/lib/auth";
 import { useActionFeedback } from "@/components/ActionFeedbackProvider";
 import { responseErrorMessage } from "@/lib/actionFeedback";
 import { draftToAssignPayload, isSafeAssistantHref, type AssistantNavigation, type QuickReportDraft, type QuickReportDraftRow, type TaskDraft, type TaskReportDraft, type ProgressDraft, type LeaveDraft } from "@/lib/aiAssistantPolicy.mjs";
+import { AI_FILE_EXTENSIONS, AI_FILE_KIND_LABELS, fileAllowed, normalizeFileKinds, type AiFileKind } from "@/lib/aiAssistantPolicy.mjs";
 import { SUPPORT_TICKET_CATEGORY_LABELS, type SupportTicketCategory, type SupportTicketInput } from "@/lib/supportTickets.mjs";
 
 type Assigner = { id: string; label: string };
 type Attachment = { name: string; mediaType: string; data: string; size: number };
-const ATTACH_ACCEPT = ".pdf,.docx,.txt,.md,image/png,image/jpeg,image/webp,image/gif";
 const ATTACH_MAX = 8 * 1024 * 1024;
 const DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 const MEETING_PROMPT = "Đọc tệp đính kèm, tách thành các đầu việc và tạo phiếu giao việc nháp cho từng việc.";
 
 /** Đọc tệp người dùng chọn thành base64; đoán loại theo đuôi khi trình duyệt không báo. */
-function readAttachment(file: File): Promise<Attachment> {
+function readAttachment(file: File, allowed: readonly AiFileKind[]): Promise<Attachment> {
   const ext = file.name.toLowerCase().split(".").pop() ?? "";
   const mediaType = file.type && file.type !== "application/octet-stream" ? file.type
-    : ({ pdf: "application/pdf", docx: DOCX_TYPE, txt: "text/plain", md: "text/markdown", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", gif: "image/gif" } as Record<string, string>)[ext] ?? "";
+    : ({ pdf: "application/pdf", docx: DOCX_TYPE, xlsx: XLSX_TYPE, txt: "text/plain", md: "text/markdown", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", gif: "image/gif" } as Record<string, string>)[ext] ?? "";
   return new Promise((resolve, reject) => {
-    if (!["application/pdf", DOCX_TYPE, "text/plain", "text/markdown", "image/png", "image/jpeg", "image/webp", "image/gif"].includes(mediaType)) { reject(new Error("Chỉ nhận PDF, Word (.docx), ảnh hoặc tệp văn bản.")); return; }
+    if (!fileAllowed(mediaType, allowed)) { reject(new Error(allowed.length ? `Trợ lý chỉ được đọc tệp ${allowed.map((kind) => AI_FILE_KIND_LABELS[kind]).join(", ")}.` : "Trợ lý AI hiện chỉ trò chuyện, chưa được đọc tệp.")); return; }
     if (file.size > ATTACH_MAX) { reject(new Error("Tệp lớn hơn 8 MB.")); return; }
     const reader = new FileReader();
     reader.onload = () => resolve({ name: file.name, mediaType, size: file.size, data: String(reader.result).replace(/^data:[^,]*,/, "") });
@@ -118,6 +119,19 @@ export function AiAssistantChat({ address = "anh/chị", isAdmin = false, compac
   const [dragOver, setDragOver] = useState(false);
   const [showMemory, setShowMemory] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  // Mặc định chỉ chat: chỉ hiện nút đính kèm khi Admin đã bật ít nhất một loại tệp.
+  const [fileKinds, setFileKinds] = useState<AiFileKind[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/assistant/chat", { cache: "no-store" })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data: { allowedFileTypes?: unknown } | null) => { if (!cancelled) setFileKinds(normalizeFileKinds(data?.allowedFileTypes)); })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+  }, []);
+  const canAttach = fileKinds.length > 0;
+  const fileLabel = fileKinds.map((kind) => AI_FILE_KIND_LABELS[kind]).join(", ");
+  const accept = fileKinds.flatMap((kind) => AI_FILE_EXTENSIONS[kind]).join(",");
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const spokenBaseRef = useRef("");
 
@@ -125,7 +139,7 @@ export function AiAssistantChat({ address = "anh/chị", isAdmin = false, compac
 
   const attach = async (file: File | undefined | null) => {
     if (!file) return;
-    try { setAttachment(await readAttachment(file)); } catch (error) { notify("error", error instanceof Error ? error.message : "Không đọc được tệp."); }
+    try { setAttachment(await readAttachment(file, fileKinds)); } catch (error) { notify("error", error instanceof Error ? error.message : "Không đọc được tệp."); }
   };
 
   /** Nói thay gõ: nhận giọng tiếng Việt của trình duyệt, chữ hiện dần vào ô nhập để sửa trước khi gửi. */
@@ -443,20 +457,20 @@ export function AiAssistantChat({ address = "anh/chị", isAdmin = false, compac
           <div ref={bottomRef} />
         </section>
 
-        <form onSubmit={submit} onDragOver={(event) => { if (event.dataTransfer.types.includes("Files")) { event.preventDefault(); setDragOver(true); } }} onDragLeave={() => setDragOver(false)} onDrop={(event) => { if (!event.dataTransfer.files.length) return; event.preventDefault(); setDragOver(false); void attach(event.dataTransfer.files[0]); }} className={`${compact ? "flex flex-col gap-1.5 border-t pt-2" : "sticky bottom-2 flex flex-col gap-1.5 rounded-2xl border bg-white p-2 shadow-sm"} ${dragOver ? "rounded-xl outline-dashed outline-2 outline-orange-400" : ""}`}>
+        <form onSubmit={submit} onDragOver={(event) => { if (canAttach && event.dataTransfer.types.includes("Files")) { event.preventDefault(); setDragOver(true); } }} onDragLeave={() => setDragOver(false)} onDrop={(event) => { if (!event.dataTransfer.files.length) return; if (!canAttach) { event.preventDefault(); notify("error", "Trợ lý AI hiện chỉ trò chuyện, chưa được đọc tệp."); return; } event.preventDefault(); setDragOver(false); void attach(event.dataTransfer.files[0]); }} className={`${compact ? "flex flex-col gap-1.5 border-t pt-2" : "sticky bottom-2 flex flex-col gap-1.5 rounded-2xl border bg-white p-2 shadow-sm"} ${dragOver ? "rounded-xl outline-dashed outline-2 outline-orange-400" : ""}`}>
           {attachment ? <div className="flex items-center gap-2 self-start rounded-lg border border-orange-200 bg-orange-50 px-2 py-1 text-xs text-orange-900">
             <span aria-hidden="true">📎</span><span className="max-w-[220px] truncate font-semibold">{attachment.name}</span><span className="text-orange-700">{Math.max(1, Math.round(attachment.size / 1024))} KB</span>
             <button type="button" onClick={() => setAttachment(null)} aria-label={`Bỏ tệp ${attachment.name}`} className="rounded px-1 font-bold text-orange-800 hover:bg-orange-100">×</button>
           </div> : null}
           {listening ? <p role="status" className="flex items-center gap-1.5 text-xs font-semibold text-red-700"><span className="h-2 w-2 animate-pulse rounded-full bg-red-600" />Đang nghe… nói xong bấm lại nút micro hoặc Gửi.</p> : null}
           <div className="flex gap-2">
-            <input ref={fileRef} type="file" accept={ATTACH_ACCEPT} className="hidden" onChange={(event) => { void attach(event.target.files?.[0]); event.target.value = ""; }} />
+            {canAttach ? <input ref={fileRef} type="file" accept={accept} className="hidden" onChange={(event) => { void attach(event.target.files?.[0]); event.target.value = ""; }} /> : null}
             <div className="flex flex-col justify-end gap-1">
-              <button type="button" onClick={() => fileRef.current?.click()} disabled={busy} aria-label="Đính kèm biên bản, công văn (PDF, Word, ảnh)" title="Đính kèm biên bản, công văn (PDF, Word, ảnh)" className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-orange-700 disabled:opacity-50"><svg aria-hidden="true" viewBox="0 0 20 20" className="h-5 w-5 fill-none stroke-current" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M14.5 9.5 9 15a3.5 3.5 0 0 1-5-5l6-6a2.3 2.3 0 0 1 3.3 3.3L7.6 13a1.2 1.2 0 0 1-1.7-1.7L11 6.2" /></svg></button>
+              {canAttach ? <button type="button" onClick={() => fileRef.current?.click()} disabled={busy} aria-label={`Đính kèm tệp (${fileLabel})`} title={`Đính kèm tệp (${fileLabel})`} className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-orange-700 disabled:opacity-50"><svg aria-hidden="true" viewBox="0 0 20 20" className="h-5 w-5 fill-none stroke-current" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M14.5 9.5 9 15a3.5 3.5 0 0 1-5-5l6-6a2.3 2.3 0 0 1 3.3 3.3L7.6 13a1.2 1.2 0 0 1-1.7-1.7L11 6.2" /></svg></button> : null}
               {canListen ? <button type="button" onClick={toggleListening} disabled={busy} aria-pressed={listening} aria-label={listening ? "Dừng nghe" : "Nói thay gõ"} title={listening ? "Dừng nghe" : "Nói thay gõ (tiếng Việt)"} className={`flex h-9 w-9 items-center justify-center rounded-lg disabled:opacity-50 ${listening ? "bg-red-600 text-white" : "text-slate-500 hover:bg-slate-100 hover:text-orange-700"}`}><svg aria-hidden="true" viewBox="0 0 20 20" className="h-5 w-5 fill-none stroke-current" strokeWidth="1.7" strokeLinecap="round"><rect x="7" y="2.5" width="6" height="10" rx="3" /><path d="M4.5 9.5a5.5 5.5 0 0 0 11 0M10 15v2.5" /></svg></button> : null}
             </div>
             <label className="sr-only" htmlFor={compact ? "assistant-dock-input" : "assistant-input"}>Nội dung hỏi trợ lý</label>
-            <textarea id={compact ? "assistant-dock-input" : "assistant-input"} value={input} onChange={(event) => setInput(event.target.value)} onPaste={(event) => { const file = Array.from(event.clipboardData.files)[0]; if (file) { event.preventDefault(); void attach(file); } }} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void send(input); } }} rows={2} maxLength={12000} placeholder={attachment ? "Dặn thêm cho trợ lý, hoặc bấm Gửi để tách thành phiếu giao việc" : scope === "self" ? "Hỏi về việc, chấm công của bạn… (Enter để gửi)" : "Nhập, nói hoặc dán biên bản họp để giao việc… (Enter để gửi)"} className="min-h-[44px] flex-1 resize-none rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-orange-400 focus:outline-none" />
+            <textarea id={compact ? "assistant-dock-input" : "assistant-input"} value={input} onChange={(event) => setInput(event.target.value)} onPaste={(event) => { const file = canAttach ? Array.from(event.clipboardData.files)[0] : undefined; if (file) { event.preventDefault(); void attach(file); } }} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void send(input); } }} rows={2} maxLength={12000} placeholder={attachment ? "Dặn thêm cho trợ lý, hoặc bấm Gửi để tách thành phiếu giao việc" : scope === "self" ? "Hỏi về việc, chấm công của bạn… (Enter để gửi)" : canAttach ? "Nhập, nói hoặc dán biên bản họp để giao việc… (Enter để gửi)" : "Nhập hoặc nói yêu cầu giao việc, tra cứu… (Enter để gửi)"} className="min-h-[44px] flex-1 resize-none rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-orange-400 focus:outline-none" />
             <button disabled={busy || (!input.trim() && !attachment)} className="self-end rounded-xl bg-orange-700 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">Gửi</button>
           </div>
         </form>

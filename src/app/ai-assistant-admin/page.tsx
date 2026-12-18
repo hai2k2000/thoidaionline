@@ -5,6 +5,9 @@ import { useRouter } from "next/navigation";
 import AppNav from "@/components/AppNav";
 import { useAuth } from "@/lib/auth";
 import { useActionFeedback } from "@/components/ActionFeedbackProvider";
+import { AI_FILE_KINDS, AI_FILE_KIND_LABELS, normalizeFileKinds, type AiFileKind } from "@/lib/aiAssistantPolicy.mjs";
+
+const FILE_KIND_HINTS: Record<AiFileKind, string> = { word: ".docx, .txt", excel: ".xlsx", image: "ảnh chụp văn bản", pdf: "công văn, biên bản" };
 
 type Row = {
   id: string;
@@ -22,7 +25,7 @@ type Row = {
   dailyLimit: number | null;
   effectiveLimit: number;
 };
-type Settings = { default_daily_limit: number; monthly_budget_usd: number | null; stop_when_over_budget: boolean };
+type Settings = { default_daily_limit: number; monthly_budget_usd: number | null; stop_when_over_budget: boolean; allowed_file_types?: AiFileKind[] };
 const usd = (value: number) => `${value < 1 ? value.toFixed(3) : value.toFixed(2)} USD`;
 
 /** Admin: bật/tắt Trợ lý AI cho từng nhân viên và xem lượt dùng trong tháng. */
@@ -36,7 +39,7 @@ export default function AiAssistantAdminPage() {
   const [onlyEnabled, setOnlyEnabled] = useState(false);
   const [pending, setPending] = useState<string | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
-  const [form, setForm] = useState({ limit: "", budget: "", stop: false });
+  const [form, setForm] = useState({ limit: "", budget: "", stop: false, files: [] as AiFileKind[] });
   const [monthCost, setMonthCost] = useState(0);
   const [limitsAvailable, setLimitsAvailable] = useState(true);
   const [savingSettings, setSavingSettings] = useState(false);
@@ -50,7 +53,7 @@ export default function AiAssistantAdminPage() {
     setLimitsAvailable(data?.limitsAvailable !== false);
     if (data?.settings) {
       setSettings(data.settings);
-      setForm({ limit: String(data.settings.default_daily_limit), budget: data.settings.monthly_budget_usd === null ? "" : String(data.settings.monthly_budget_usd), stop: data.settings.stop_when_over_budget });
+      setForm({ limit: String(data.settings.default_daily_limit), budget: data.settings.monthly_budget_usd === null ? "" : String(data.settings.monthly_budget_usd), stop: data.settings.stop_when_over_budget, files: normalizeFileKinds(data.settings.allowed_file_types) });
     }
     setMessage("");
   }, []);
@@ -81,9 +84,9 @@ export default function AiAssistantAdminPage() {
     if (budget !== null && (!Number.isFinite(budget) || budget < 0)) { notify("error", "Ngân sách tháng là số USD không âm, để trống nếu không giới hạn."); return; }
     setSavingSettings(true);
     try {
-      const response = await fetch("/api/admin/ai-assistant", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ defaultDailyLimit: limit, monthlyBudgetUsd: budget, stopWhenOverBudget: form.stop }) });
+      const response = await fetch("/api/admin/ai-assistant", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ defaultDailyLimit: limit, monthlyBudgetUsd: budget, stopWhenOverBudget: form.stop, allowedFileTypes: form.files }) });
       if (!response.ok) throw new Error(response.status === 503 ? "Chưa lưu được. Có thể máy chủ chưa cập nhật cơ sở dữ liệu cho phần hạn mức." : "Không lưu được cấu hình.");
-      notify("success", "Đã lưu hạn mức và ngân sách Trợ lý AI.");
+      notify("success", "Đã lưu cài đặt Trợ lý AI.");
       await load();
     } catch (error) {
       notify("error", error instanceof Error ? error.message : "Có lỗi xảy ra.");
@@ -124,7 +127,7 @@ export default function AiAssistantAdminPage() {
           <div className="mt-3 flex flex-wrap gap-3 text-sm"><span className="rounded-lg bg-orange-50 px-3 py-1.5 font-semibold text-orange-900">{totals.enabled} người đang dùng</span><span className="rounded-lg bg-slate-100 px-3 py-1.5 font-semibold text-slate-700">{totals.questions} câu hỏi trong tháng</span><span className="rounded-lg bg-slate-100 px-3 py-1.5 font-semibold text-slate-700">Chi phí ước tính tháng này: {usd(monthCost)}</span></div>
         </header>
         <section aria-labelledby="ai-limits-title" className="mb-4 rounded-2xl border bg-white p-5 shadow-sm">
-          <h2 id="ai-limits-title" className="text-lg font-bold">Hạn mức và chi phí</h2>
+          <h2 id="ai-limits-title" className="text-lg font-bold">Cài đặt AI: hạn mức, chi phí, đọc tệp</h2>
           <p className="mt-1 text-sm text-slate-600">Chi phí ước tính theo bảng giá Claude, tính từ số token mỗi câu hỏi; số thật xem trên hóa đơn Anthropic. Câu hỏi trước khi có tính năng này chưa có chi phí.</p>
           {budget ? <div className="mt-3">
             <div className="flex justify-between text-xs font-semibold text-slate-600"><span>{usd(monthCost)} / {usd(budget)}</span><span>{Math.round((monthCost / budget) * 100)}%</span></div>
@@ -137,6 +140,13 @@ export default function AiAssistantAdminPage() {
             <button type="button" disabled={savingSettings || !settings} onClick={() => void saveSettings()} className="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{savingSettings ? "Đang lưu…" : "Lưu"}</button>
           </div>
           <label className="mt-3 flex items-start gap-2 text-sm"><input type="checkbox" checked={form.stop} onChange={(event) => setForm((current) => ({ ...current, stop: event.target.checked }))} className="mt-0.5" /><span>Tạm dừng trợ lý với nhân viên khi vượt ngân sách. Tổng biên tập và Admin vẫn dùng được. Dù có chọn hay không, Admin đều nhận thông báo khi vượt.</span></label>
+          <fieldset className="mt-4 rounded-xl border border-slate-200 p-3">
+            <legend className="px-1 text-sm font-bold text-slate-800">Cho phép trợ lý đọc tệp</legend>
+            <p className="text-sm text-slate-600">Mặc định trợ lý chỉ trò chuyện, không đọc tệp. Chọn loại tệp người dùng được đính kèm cho trợ lý đọc, rồi bấm Lưu. Đọc tệp tốn nhiều token hơn.</p>
+            <div className="mt-2 flex flex-wrap gap-x-5 gap-y-2">{AI_FILE_KINDS.map((kind) => <label key={kind} className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={form.files.includes(kind)} onChange={(event) => setForm((current) => ({ ...current, files: event.target.checked ? normalizeFileKinds([...current.files, kind]) : current.files.filter((item) => item !== kind) }))} />{AI_FILE_KIND_LABELS[kind]}<span className="font-normal text-slate-500">({FILE_KIND_HINTS[kind]})</span></label>)}</div>
+            {form.files.length === 0 ? <p className="mt-2 text-xs font-semibold text-slate-500">Đang tắt: trợ lý chỉ chat, nút đính kèm không hiện.</p> : null}
+          </fieldset>
+          <button type="button" disabled={savingSettings || !settings} onClick={() => void saveSettings()} className="mt-3 rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{savingSettings ? "Đang lưu…" : "Lưu cài đặt"}</button>
           {!limitsAvailable ? <p className="mt-2 text-xs font-semibold text-amber-700">Máy chủ chưa cập nhật cơ sở dữ liệu cho phần hạn mức; đang dùng mức mặc định.</p> : null}
         </section>
         <section className="rounded-2xl border bg-white p-4 shadow-sm">
