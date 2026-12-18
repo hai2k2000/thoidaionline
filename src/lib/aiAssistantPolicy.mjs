@@ -12,8 +12,8 @@ const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
 const PRIORITIES = ["low", "normal", "high", "urgent"];
 
-/** Ô trợ lý ở góc màn hình: chỉ Tổng biên tập, tự mở lần đầu mỗi phiên, ẩn ở trang Trợ lý AI và trang đăng nhập. */
-export const AI_ASSISTANT_DOCK_ROLES = Object.freeze(["tong_bien_tap"]);
+/** Ô trợ lý ở góc màn hình: Tổng biên tập, Admin và nhân viên được Admin bật; tự mở lần đầu mỗi phiên, ẩn ở trang Trợ lý AI và trang đăng nhập. */
+export const AI_ASSISTANT_DOCK_ROLES = Object.freeze(["tong_bien_tap", "admin"]);
 
 export function showAiAssistantDock(roleCode, pathname, pilot = false) {
   if (!AI_ASSISTANT_DOCK_ROLES.includes(roleCode) && pilot !== true) return false;

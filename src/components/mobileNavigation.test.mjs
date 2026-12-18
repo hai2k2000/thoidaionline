@@ -86,14 +86,11 @@ test("collaborator project.create alone does not bypass membership", () => {
   assert.deepEqual(result.items.map((item) => item.href), ["/my-tasks", "more"]);
 });
 
-test("More menu exposes Help for roles that render HelpBot", () => {
-  for (const roleCode of ["admin", "nhan_vien", "tong_bien_tap", "pho_tong_bien_tap", "cong_tac_vien"]) {
-    assert.equal(getMobileNavigation(getPhase2Navigation({ ...access, roleCode }), roleCode).showHelp, !["cong_tac_vien", "tong_bien_tap"].includes(roleCode));
-  }
+test("Help button is gone: Trợ lý AI replaces it", () => {
   const source = readFileSync(new URL("./AppNav.tsx", import.meta.url), "utf8");
-  assert.match(source, /Trợ giúp/);
-  assert.match(source, /thoidai:open-help/);
-  assert.match(source, /lg:hidden/);
+  assert.doesNotMatch(source, /HelpBot/);
+  assert.doesNotMatch(source, /thoidai:open-help/);
+  assert.doesNotMatch(source, />Trợ giúp</);
 });
 
 test("install entry points use the canonical /app route", () => {

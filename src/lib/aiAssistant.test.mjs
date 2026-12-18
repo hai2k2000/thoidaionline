@@ -171,7 +171,7 @@ test("corner assistant dock is for the editor-in-chief only and stays off the fu
   assert.equal(showAiAssistantDock("tong_bien_tap", "/tasks/abc"), true);
   assert.equal(showAiAssistantDock("tong_bien_tap", "/assistant"), false);
   assert.equal(showAiAssistantDock("tong_bien_tap", "/login"), false);
-  assert.equal(showAiAssistantDock("admin", "/"), false);
+  assert.equal(showAiAssistantDock("admin", "/"), true);
   assert.equal(showAiAssistantDock("pho_tong_bien_tap", "/"), false);
   const fs = await import("node:fs");
   const layout = fs.readFileSync(new URL("../app/layout.tsx", import.meta.url), "utf8");
