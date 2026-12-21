@@ -5,6 +5,7 @@ import { runAssistantTool, toolsForModules, type AssistantToolContext } from "@/
 import { attachmentBlocks, type AssistantAttachment } from "@/lib/aiAssistantAttachment";
 import { listMemories, memoryPromptBlock } from "@/lib/aiAssistantMemory";
 import { getRoleAccessPolicy } from "@/components/appNavState";
+import { pagePromptBlock, toolStatusText, type AssistantPageContext } from "@/lib/aiAssistantPage.mjs";
 import { assistantModules, assistantScope, estimateCostUsd, vietnamToday, type AssistantTurn, type QuickReportDraft, type TaskDraft, type TaskReportDraft, type ProgressDraft, type LeaveDraft } from "@/lib/aiAssistantPolicy.mjs";
 import type { SupportTicketInput } from "@/lib/supportTickets.mjs";
 
@@ -81,6 +82,12 @@ export type AssistantReply =
 export type AssistantMeter = { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; costUsd: number; model: string | null; calls: number };
 export const newAssistantMeter = (): AssistantMeter => ({ inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: 0, model: null, calls: 0 });
 
+/** Sự kiện gửi dần về khung chat khi trả lời theo luồng. */
+export type AssistantStreamEvent =
+  | { type: "status"; text: string }
+  | { type: "text"; delta: string }
+  | { type: "reset" };
+
 export async function runAssistant(params: {
   actor: AssistantToolContext["actor"];
   actorName: string;
@@ -89,7 +96,12 @@ export async function runAssistant(params: {
   history: AssistantTurn[];
   /** Tệp đính kèm câu hỏi cuối cùng (không lưu lại trong lịch sử). */
   attachment?: AssistantAttachment | null;
+  /** Trang người dùng đang mở (đường dẫn đã kiểm tra), để hiểu "việc này", "hồ sơ này". */
+  page?: AssistantPageContext | null;
+  /** Nhận chữ hiện dần và trạng thái đang tra; bỏ trống thì trả lời một lần. */
+  onEvent?: (event: AssistantStreamEvent) => void;
 }, meter: AssistantMeter = newAssistantMeter()): Promise<AssistantReply> {
+  const emit = (event: AssistantStreamEvent) => { try { params.onEvent?.(event); } catch { /* client gone */ } };
   if (!isAssistantConfigured()) {
     return { ok: false, code: "not_configured", text: "Trợ lý AI chưa được cấu hình khóa API Anthropic trên máy chủ." };
   }
@@ -113,11 +125,12 @@ export async function runAssistant(params: {
     { type: "text", text: scope === "self" ? SELF_PROMPT : SYSTEM_PROMPT, cache_control: { type: "ephemeral" } },
     { type: "text", text: `Hôm nay là ${weekday}, ngày ${today} (giờ Việt Nam). Người dùng: ${params.actorName}; gọi là "${params.address}", tự xưng "em".` },
     { type: "text", text: memoryPromptBlock(await listMemories(params.actor.id)) },
+    ...(params.page ? [{ type: "text" as const, text: pagePromptBlock(params.page) }] : []),
   ];
 
   try {
     for (let round = 0; round <= MAX_TOOL_ROUNDS; round += 1) {
-      const response = await anthropic().beta.messages.create({
+      const stream = anthropic().beta.messages.stream({
         model: MODEL,
         max_tokens: 16000,
         betas: ["server-side-fallback-2026-07-01"],
@@ -127,6 +140,8 @@ export async function runAssistant(params: {
         tools: round < MAX_TOOL_ROUNDS ? tools : [],
         messages,
       });
+      if (params.onEvent) stream.on("text", (delta) => emit({ type: "text", delta }));
+      const response = await stream.finalMessage();
       const usage = response.usage;
       meter.calls += 1;
       meter.model = response.model ?? meter.model;
@@ -166,6 +181,9 @@ export async function runAssistant(params: {
       }
 
       messages.push({ role: "assistant", content: response.content });
+      // Lời dẫn trước khi tra cứu không giữ lại; khung chat hiện trạng thái đang tra thay vào.
+      emit({ type: "reset" });
+      emit({ type: "status", text: toolStatusText(toolUses.map((block) => block.name)) });
       const results = await Promise.all(toolUses.map(async (block) => {
         toolsUsed.push(block.name);
         const result = await runAssistantTool(block.name, block.input, context);

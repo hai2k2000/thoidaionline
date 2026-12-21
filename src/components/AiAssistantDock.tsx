@@ -7,6 +7,7 @@ import type React from "react";
 import { AiAssistantChat } from "@/components/AiAssistantShell";
 import { useAuth } from "@/lib/auth";
 import { showAiAssistantDock } from "@/lib/aiAssistantPolicy.mjs";
+import { pageSuggestions } from "@/lib/aiAssistantPage.mjs";
 
 const OPEN_KEY = "td-ai-assistant-dock-open";
 const LAYOUT_KEY = "td-ai-assistant-layout-v1";
@@ -234,6 +235,9 @@ export default function AiAssistantDock() {
     </button>;
   }
 
+  // Câu gợi ý riêng cho trang đang mở (chi tiết việc, hồ sơ, danh sách...), khác bộ mặc định.
+  const defaultAsks = pageSuggestions("/", scope);
+  const pageAsks = pageSuggestions(pathname, scope).filter((item) => !defaultAsks.includes(item));
   const intro = (ask: (text: string) => void) => <div className="flex flex-col gap-3">
     <div className="rounded-2xl bg-gradient-to-br from-orange-600 via-orange-600 to-rose-600 p-4 text-white shadow-sm">
       <p className="text-xs font-medium uppercase tracking-wide text-orange-100">Bản tin hôm nay</p>
@@ -254,6 +258,10 @@ export default function AiAssistantDock() {
     {briefing?.duty.length ? <button type="button" onClick={() => ask("Hôm nay ai trực?")} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-left text-xs text-slate-600 hover:border-orange-300">
       <span className="font-semibold text-slate-800">Trực hôm nay: </span>{briefing.duty.map((row) => `${row.name ?? "chưa phân"}${row.position ? ` (${row.position})` : ""}`).join(", ")}
     </button> : null}
+    {pageAsks.length ? <div>
+      <p className="mb-1.5 text-xs font-semibold text-slate-500">Hỏi về trang đang mở</p>
+      <div className="flex flex-wrap gap-1.5">{pageAsks.map((item) => <button key={item} type="button" onClick={() => ask(item)} className="rounded-full border border-orange-300 bg-white px-3 py-1.5 text-xs font-medium text-orange-900 hover:bg-orange-50">{item}</button>)}</div>
+    </div> : null}
     <div>
       <p className="mb-1.5 text-xs font-semibold text-slate-500">Gợi ý</p>
       <div className="flex flex-wrap gap-1.5">{(scope === "self" ? SELF_QUICK_ASKS : QUICK_ASKS).map((item) => <button key={item} type="button" onClick={() => ask(item === "Giao việc nhanh" ? "Tôi muốn giao việc nhanh, hướng dẫn tôi cách nói một câu là đủ" : item)} className="rounded-full border border-orange-200 bg-orange-50 px-3 py-1.5 text-xs font-medium text-orange-900 hover:bg-orange-100">{item}</button>)}</div>

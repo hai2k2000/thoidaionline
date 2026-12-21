@@ -467,3 +467,41 @@ test("assistant memory runs in the background and is not shown in the chat", () 
   const tools = read("./aiAssistantTools.ts");
   assert.match(tools, /Không cần nhắc với người dùng/);
 });
+
+test("assistant knows the open page and suggests questions for it", async () => {
+  const { parsePageContext, pagePromptBlock, pageSuggestions, toolStatusText } = await import("./aiAssistantPage.mjs");
+  const id = "11111111-2222-3333-4444-555555555555";
+  assert.deepEqual(parsePageContext(`/tasks/${id}?tab=x`), { path: `/tasks/${id}`, kind: "task", id, label: "Chi tiết công việc" });
+  assert.equal(parsePageContext({ path: "/database/records/" + id }).kind, "record");
+  assert.equal(parsePageContext("/tasks").label, "Danh sách công việc");
+  assert.equal(parsePageContext("/my-attendance").label, "Chấm công của tôi");
+  assert.equal(parsePageContext("//evil.com"), null);
+  assert.equal(parsePageContext("https://evil.com/tasks"), null);
+  assert.equal(parsePageContext("/tasks/<script>"), null);
+  assert.equal(parsePageContext(42), null);
+  assert.match(pagePromptBlock(parsePageContext(`/tasks/${id}`)), new RegExp(`chi_tiet_cong_viec với id này|id ${id}`));
+  assert.equal(pagePromptBlock(null), "");
+  assert.ok(pageSuggestions(`/tasks/${id}`, "leader").includes("Tóm tắt tình hình việc này"));
+  assert.ok(pageSuggestions(`/tasks/${id}`, "self").includes("Báo tiến độ việc này"));
+  assert.ok(!pageSuggestions(`/hr-profiles/${id}`, "self").some((item) => item.includes("Người này")));
+  assert.equal(pageSuggestions("/", "leader")[0], "Tóm tắt tình hình công việc hôm nay");
+  assert.equal(toolStatusText(["xem_cong_viec", "tra_cham_cong"]), "Đang tra công việc, chấm công…");
+  assert.equal(toolStatusText(["tim_nhan_su", "tao_phieu_giao_viec"]), "Đang soạn phiếu giao việc…");
+  assert.equal(toolStatusText([]), "Đang tra cứu…");
+});
+
+test("assistant streams its answer as NDJSON and still logs cost once", () => {
+  const route = read("../app/api/assistant/chat/route.ts");
+  assert.match(route, /if \(body\?\.stream !== true\)/);
+  assert.match(route, /application\/x-ndjson/);
+  assert.match(route, /write\(\{ type: "done", reply \}\)/);
+  assert.equal(route.match(/await finish\(reply\)/g)?.length, 2);
+  assert.match(route, /parsePageContext\(body\?\.page\)/);
+  const agent = read("./aiAssistantAgent.ts");
+  assert.match(agent, /anthropic\(\)\.beta\.messages\.stream\(/);
+  assert.match(agent, /await stream\.finalMessage\(\)/);
+  assert.match(agent, /emit\(\{ type: "reset" \}\)/);
+  const shell = read("../components/AiAssistantShell.tsx");
+  assert.match(shell, /stream: true, page: pathname/);
+  assert.match(shell, /messages\.filter\(\(item\) => !item\.streaming\)\.slice\(-40\)/);
+});
