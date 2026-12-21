@@ -233,6 +233,7 @@ const migrationReference = [
   "supabase/migrations/20261130100000_database_management_v1_search_fold_relevance.sql",
   "supabase/migrations/20261130120000_database_management_v1_search_all_fields.sql",
   "supabase/migrations/20261203100000_database_management_v1_thanh_toan_phu_trach.sql",
+  "supabase/migrations/20261221100000_database_management_v1_cong_tac_dang_rename.sql",
 ];
 await writeFile(join(output, "MIGRATION_REFERENCE"), migrationReference.join("\n") + "\n");
 const riskOutput = execFileSync(process.execPath, ["scripts/classify-release-risk.mjs", root], {
