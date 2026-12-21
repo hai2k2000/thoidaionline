@@ -17,6 +17,7 @@ import 'app_config.dart';
 import 'features/offline_page.dart';
 import 'services/native_push_service.dart';
 import 'services/apk_update_service.dart';
+import 'services/speech_bridge.dart';
 import 'theme/app_theme.dart';
 import 'widgets/branded_loading.dart';
 
@@ -77,6 +78,7 @@ class _WebShellState extends State<WebShell> with WidgetsBindingObserver {
   double? _downloadProgress;
   late final NativePushService _push;
   late final ApkUpdateService _apkUpdates;
+  final _speech = SpeechBridge();
 
   @override
   void initState() {
@@ -103,6 +105,7 @@ class _WebShellState extends State<WebShell> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _push.dispose();
+    unawaited(_speech.cancel());
     _apkUpdates.dispose();
     _connectivity?.cancel();
     _client.close();
@@ -318,6 +321,8 @@ class _WebShellState extends State<WebShell> with WidgetsBindingObserver {
             // Exports revoke their URLs immediately after click. Keep them alive long
             // enough for Android's asynchronous download callback, with bounded expiry.
             (() => {
+              // Trợ lý AI: báo cho trang biết app có micro nói thay gõ (tdSpeechStart).
+              window.__tdNativeSpeech = true;
               const revoke = URL.revokeObjectURL.bind(URL);
               URL.revokeObjectURL = url => setTimeout(() => revoke(url), 60000);
               const click = HTMLAnchorElement.prototype.click;
@@ -368,6 +373,17 @@ class _WebShellState extends State<WebShell> with WidgetsBindingObserver {
             await _push.logout();
             return true;
           });
+          controller.addJavaScriptHandler(handlerName: 'tdSpeechStart', callback: (_) async {
+            final current = await controller.getUrl();
+            if (current == null || !isInternalUrl(Uri.parse(current.toString()))) return {'text': '', 'error': 'untrusted'};
+            return _speech.start((text) {
+              unawaited(controller.evaluateJavascript(source: 'window.__tdSpeechPartial && window.__tdSpeechPartial(${jsonEncode(text)});'));
+            });
+          });
+          controller.addJavaScriptHandler(handlerName: 'tdSpeechStop', callback: (_) async {
+            await _speech.stop();
+            return true;
+          });
           controller.addJavaScriptHandler(handlerName: 'tdBlobDownload', callback: (args) async {
             if (_downloading || args.isEmpty || args[0] is! String) return false;
             final uri = Uri.tryParse(args[0] as String);
@@ -380,6 +396,7 @@ class _WebShellState extends State<WebShell> with WidgetsBindingObserver {
         },
         onLoadStart: (_, __) {
           _push.pageStarted();
+          if (_speech.listening) unawaited(_speech.cancel());
           if (mounted) setState(() => _loading = true);
         },
         onLoadStop: (_, __) { _loadEnded(); _push.pageLoaded(); if (mounted && !_downloading) unawaited(_apkUpdates.check(context)); },
