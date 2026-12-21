@@ -3,7 +3,11 @@ import "server-only";
 
 import { serverSupabase } from "@/lib/serverSupabase";
 
-export type NotificationKind = "assignment" | "department_collaboration" | "deadline" | "comment" | "status" | "deadline_change";
+export type NotificationKind = "assignment" | "department_collaboration" | "deadline" | "comment" | "status" | "deadline_change" | "assistant";
+
+/** Thông báo ghi thẳng vào bảng notifications (không suy ra từ công việc): bản tin sáng, nhắc việc, ticket. */
+const STORED_TYPES = ["ai_bulletin", "ai_reminder", "support_ticket"];
+const SAFE_HREF = /^\/[A-Za-z0-9/_?=&%.-]*$/;
 
 export type NotificationItem = {
   key: string;
@@ -87,7 +91,21 @@ export const notificationRepository = {
     }
     const tasks = [...taskMap.values()];
     const taskIds = tasks.map((task) => task.id);
-    if (!taskIds.length) return { ok: true, items: [] };
+    const storedResult = await serverSupabase.from("notifications").select("id,type,title,message,href,created_at")
+      .eq("recipient_id", userId).in("type", STORED_TYPES)
+      .gte("created_at", new Date(Date.now() - 14 * 86400000).toISOString())
+      .order("created_at", { ascending: false }).limit(20);
+    const storedItems = (storedResult.error ? [] : storedResult.data ?? []).map((row) => ({
+      key: `stored:${row.id}`,
+      kind: "assistant" as const,
+      title: String(row.title ?? "Thông báo"),
+      message: String(row.message ?? ""),
+      href: typeof row.href === "string" && SAFE_HREF.test(row.href) && !row.href.startsWith("//") ? row.href : "/my-tasks",
+      createdAt: String(row.created_at),
+      unread: true,
+      rank: 0,
+    }));
+    if (!taskIds.length && !storedItems.length) return { ok: true, items: [] };
 
     // Keep PostgREST concurrency low; large task lists otherwise trigger the VPS proxy's 502 limit.
     const commentRows: unknown[] = [];
@@ -108,7 +126,7 @@ export const notificationRepository = {
     const statuses = { data: statusRows as Array<{ id: string; task_id: string; actor_id: string; to_status: string; reason: string | null; created_at: string }> };
     const deadlines = { data: deadlineRows as Array<{ id: string; task_id: string; changed_by: string; new_due_date: string | null; reason: string | null; changed_at: string }> };
 
-    const items: Array<NotificationItem & { rank: number }> = [];
+    const items: Array<NotificationItem & { rank: number }> = [...storedItems];
     const taskTitle = (taskId: string) => taskMap.get(taskId)?.title ?? "Công việc";
     const href = (taskId: string) => `/tasks/${taskId}`;
 
