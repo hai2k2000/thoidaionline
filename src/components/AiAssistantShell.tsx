@@ -127,7 +127,17 @@ export function AiAssistantChat({ address = "anh/chị", isAdmin = false, compac
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const spokenBaseRef = useRef("");
 
-  useEffect(() => { setCanListen(Boolean(nativeSpeech() ?? speechRecognition())); return () => { recognitionRef.current?.abort(); const app = nativeSpeech(); if (app) app.__tdSpeechPartial = undefined; }; }, []);
+  /** Hẹn giờ của micro: tự tắt khi không nghe ra chữ, và chốt chặn khi trình duyệt không báo kết thúc. */
+  const micTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const micSessionRef = useRef(0);
+  const clearMicTimer = () => { if (micTimerRef.current) clearTimeout(micTimerRef.current); micTimerRef.current = null; };
+
+  useEffect(() => {
+    // WebView của app cũ (chưa có micro của app) có hàm nhận giọng nhưng không chạy: ẩn nút micro.
+    const inOldAppWebView = !nativeSpeech() && /ThoidaiWorkApp|; wv\)/.test(navigator.userAgent);
+    setCanListen(Boolean(nativeSpeech() ?? (inOldAppWebView ? null : speechRecognition())));
+    return () => { clearMicTimer(); recognitionRef.current?.abort(); const app = nativeSpeech(); if (app) app.__tdSpeechPartial = undefined; };
+  }, []);
 
   const attach = async (file: File | undefined | null) => {
     if (!file) return;
@@ -135,25 +145,60 @@ export function AiAssistantChat({ address = "anh/chị", isAdmin = false, compac
   };
 
   /** Nói thay gõ: nhận giọng tiếng Việt của trình duyệt, chữ hiện dần vào ô nhập để sửa trước khi gửi. */
+  const stopListeningNow = (session: number) => {
+    if (micSessionRef.current !== session) return;
+    micSessionRef.current += 1;
+    clearMicTimer();
+    const recognition = recognitionRef.current;
+    recognitionRef.current = null;
+    try { recognition?.abort(); } catch { /* đã dừng */ }
+    const app = nativeSpeech();
+    if (app) { app.__tdSpeechPartial = undefined; void app.flutter_inappwebview?.callHandler("tdSpeechStop").catch(() => undefined); }
+    setListening(false);
+  };
+  /** Không nghe ra chữ nào trong 8 giây thì tự tắt micro, khỏi treo ở "Đang nghe". */
+  const armSilenceTimer = (session: number, heard: boolean) => {
+    clearMicTimer();
+    micTimerRef.current = setTimeout(() => {
+      stopListeningNow(session);
+      if (!heard) notify("error", "Em chưa nghe thấy gì nên đã tắt micro. Anh bấm micro rồi nói lại nhé.");
+    }, heard ? 6000 : 8000);
+  };
+
   const toggleListening = () => {
+    if (listening) {
+      // Bấm lại luôn dừng được: xin dừng tử tế, 1,5 giây không xong thì cắt hẳn.
+      const session = micSessionRef.current;
+      const app = nativeSpeech();
+      if (app) void app.flutter_inappwebview?.callHandler("tdSpeechStop").catch(() => undefined);
+      else { try { recognitionRef.current?.stop(); } catch { /* bỏ qua */ } }
+      clearMicTimer();
+      micTimerRef.current = setTimeout(() => stopListeningNow(session), 1500);
+      return;
+    }
+    const session = ++micSessionRef.current;
     const app = nativeSpeech();
     if (app?.flutter_inappwebview) {
       const bridge = app.flutter_inappwebview;
-      if (listening) { void bridge.callHandler("tdSpeechStop").catch(() => undefined); return; }
       const base = input ? `${input.trimEnd()} ` : "";
       spokenBaseRef.current = base;
-      app.__tdSpeechPartial = (text: string) => setInput(`${base}${text}`.slice(0, 12000));
+      app.__tdSpeechPartial = (text: string) => {
+        if (micSessionRef.current !== session) return;
+        setInput(`${base}${text}`.slice(0, 12000));
+        armSilenceTimer(session, true);
+      };
       setListening(true);
+      armSilenceTimer(session, false);
       void bridge.callHandler("tdSpeechStart").then((raw) => {
+        if (micSessionRef.current !== session) return;
         const result = (raw ?? {}) as { text?: unknown; error?: unknown };
         if (typeof result.text === "string" && result.text) setInput(`${base}${result.text}`.slice(0, 12000));
         if (result.error === "not-allowed") notify("error", "App chưa được phép dùng micro. Vào Cài đặt điện thoại > Ứng dụng > Thời Đại Work > Quyền để bật Micro.");
         else if (result.error && result.error !== "no-speech" && result.error !== "busy") notify("error", "Không nhận được giọng nói, thử lại giúp em.");
-      }).catch(() => notify("error", "Không nhận được giọng nói, thử lại giúp em."))
-        .finally(() => { setListening(false); app.__tdSpeechPartial = undefined; });
+      }).catch(() => { if (micSessionRef.current === session) notify("error", "Không nhận được giọng nói, thử lại giúp em."); })
+        .finally(() => { if (micSessionRef.current === session) { micSessionRef.current += 1; clearMicTimer(); setListening(false); app.__tdSpeechPartial = undefined; } });
       return;
     }
-    if (listening) { recognitionRef.current?.stop(); return; }
     const Recognition = speechRecognition();
     if (!Recognition) return;
     const recognition = new Recognition();
@@ -162,6 +207,7 @@ export function AiAssistantChat({ address = "anh/chị", isAdmin = false, compac
     recognition.interimResults = true;
     spokenBaseRef.current = input ? `${input.trimEnd()} ` : "";
     recognition.onresult = (event) => {
+      if (micSessionRef.current !== session) return;
       let finalText = "";
       let interim = "";
       for (let index = 0; index < event.results.length; index += 1) {
@@ -169,14 +215,18 @@ export function AiAssistantChat({ address = "anh/chị", isAdmin = false, compac
         if (result.isFinal) finalText += result[0].transcript; else interim += result[0].transcript;
       }
       setInput(`${spokenBaseRef.current}${finalText}${interim}`.slice(0, 12000));
+      armSilenceTimer(session, true);
     };
     recognition.onerror = (event) => {
+      if (micSessionRef.current !== session) return;
       if (event.error === "not-allowed" || event.error === "service-not-allowed") notify("error", "Trình duyệt chưa cho phép dùng micro. Hãy bật quyền micro cho trang này.");
       else if (event.error !== "no-speech" && event.error !== "aborted") notify("error", "Không nhận được giọng nói, thử lại giúp em.");
+      stopListeningNow(session);
     };
-    recognition.onend = () => { setListening(false); recognitionRef.current = null; };
+    recognition.onend = () => { if (micSessionRef.current === session) { micSessionRef.current += 1; clearMicTimer(); setListening(false); recognitionRef.current = null; } };
     recognitionRef.current = recognition;
-    try { recognition.start(); setListening(true); } catch { setListening(false); }
+    try { recognition.start(); setListening(true); armSilenceTimer(session, false); }
+    catch { stopListeningNow(session); notify("error", "Không bật được micro trên thiết bị này. Anh gõ giúp em nhé."); }
   };
 
   useEffect(() => {
