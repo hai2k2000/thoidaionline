@@ -40,6 +40,13 @@ const speechRecognition = () => {
   const w = window as unknown as { SpeechRecognition?: new () => SpeechRecognitionLike; webkitSpeechRecognition?: new () => SpeechRecognitionLike };
   return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
 };
+/** App Thời Đại Work (Android): WebView không nhận giọng được nên gọi sang micro của app. */
+type NativeSpeechWindow = { __tdNativeSpeech?: boolean; __tdSpeechPartial?: ((text: string) => void) | undefined; flutter_inappwebview?: { callHandler: (name: string, ...args: unknown[]) => Promise<unknown> } };
+const nativeSpeech = () => {
+  if (typeof window === "undefined") return null;
+  const w = window as unknown as NativeSpeechWindow;
+  return w.__tdNativeSpeech && typeof w.flutter_inappwebview?.callHandler === "function" ? w : null;
+};
 type DraftState = TaskDraft & { onBehalfOfId?: string; key: string; status: "draft" | "sending" | "assigned" | "dismissed"; taskId?: string; error?: string };
 type QuickState = QuickReportDraft & { key: string; requestId: string; status: "draft" | "sending" | "saved" | "dismissed"; error?: string };
 type ReportState = TaskReportDraft & { key: string; status: "draft" | "sending"; error?: string; downloaded?: boolean };
@@ -120,7 +127,7 @@ export function AiAssistantChat({ address = "anh/chị", isAdmin = false, compac
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const spokenBaseRef = useRef("");
 
-  useEffect(() => { setCanListen(Boolean(speechRecognition())); return () => recognitionRef.current?.abort(); }, []);
+  useEffect(() => { setCanListen(Boolean(nativeSpeech() ?? speechRecognition())); return () => { recognitionRef.current?.abort(); const app = nativeSpeech(); if (app) app.__tdSpeechPartial = undefined; }; }, []);
 
   const attach = async (file: File | undefined | null) => {
     if (!file) return;
@@ -129,6 +136,23 @@ export function AiAssistantChat({ address = "anh/chị", isAdmin = false, compac
 
   /** Nói thay gõ: nhận giọng tiếng Việt của trình duyệt, chữ hiện dần vào ô nhập để sửa trước khi gửi. */
   const toggleListening = () => {
+    const app = nativeSpeech();
+    if (app?.flutter_inappwebview) {
+      const bridge = app.flutter_inappwebview;
+      if (listening) { void bridge.callHandler("tdSpeechStop").catch(() => undefined); return; }
+      const base = input ? `${input.trimEnd()} ` : "";
+      spokenBaseRef.current = base;
+      app.__tdSpeechPartial = (text: string) => setInput(`${base}${text}`.slice(0, 12000));
+      setListening(true);
+      void bridge.callHandler("tdSpeechStart").then((raw) => {
+        const result = (raw ?? {}) as { text?: unknown; error?: unknown };
+        if (typeof result.text === "string" && result.text) setInput(`${base}${result.text}`.slice(0, 12000));
+        if (result.error === "not-allowed") notify("error", "App chưa được phép dùng micro. Vào Cài đặt điện thoại > Ứng dụng > Thời Đại Work > Quyền để bật Micro.");
+        else if (result.error && result.error !== "no-speech" && result.error !== "busy") notify("error", "Không nhận được giọng nói, thử lại giúp em.");
+      }).catch(() => notify("error", "Không nhận được giọng nói, thử lại giúp em."))
+        .finally(() => { setListening(false); app.__tdSpeechPartial = undefined; });
+      return;
+    }
     if (listening) { recognitionRef.current?.stop(); return; }
     const Recognition = speechRecognition();
     if (!Recognition) return;

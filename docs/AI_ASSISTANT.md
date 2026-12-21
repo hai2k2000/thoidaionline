@@ -19,3 +19,11 @@ Các file chính:
 - `src/lib/aiAssistantAttachment.ts`: đọc tệp.
 - `src/lib/aiAssistantLimits.ts`: hạn mức và cài đặt.
 - `src/components/AiAssistantShell.tsx`: khung chat.
+
+## Trợ lý AI trong app điện thoại (Android)
+
+App `mobile/thoidai_work_flutter` mở web trong WebView nên Trợ lý AI hiện như trên web (mặc định dạng bong bóng).
+WebView Android không nhận giọng nói được, nên từ bản app 1.0.6 nút micro gọi sang micro của app:
+trang thấy `window.__tdNativeSpeech` thì gọi `flutter_inappwebview.callHandler("tdSpeechStart")`
+(chữ tạm đổ về qua `window.__tdSpeechPartial`), bấm lại thì gọi `tdSpeechStop`. App cần quyền RECORD_AUDIO;
+người dùng tự cho phép khi app hỏi lần đầu. Bản app cũ không có cờ này thì nút micro ẩn như trước.
