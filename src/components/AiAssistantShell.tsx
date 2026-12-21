@@ -2,13 +2,14 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import AppNav from "@/components/AppNav";
 import { useAuth } from "@/lib/auth";
 import { useActionFeedback } from "@/components/ActionFeedbackProvider";
 import { responseErrorMessage } from "@/lib/actionFeedback";
 import { draftToAssignPayload, isSafeAssistantHref, type AssistantNavigation, type QuickReportDraft, type QuickReportDraftRow, type TaskDraft, type TaskReportDraft, type ProgressDraft, type LeaveDraft } from "@/lib/aiAssistantPolicy.mjs";
 import { AI_FILE_EXTENSIONS, AI_FILE_KIND_LABELS, fileAllowed, normalizeFileKinds, type AiFileKind } from "@/lib/aiAssistantPolicy.mjs";
+import { pageSuggestions } from "@/lib/aiAssistantPage.mjs";
 import { SUPPORT_TICKET_CATEGORY_LABELS, type SupportTicketCategory, type SupportTicketInput } from "@/lib/supportTickets.mjs";
 
 type Assigner = { id: string; label: string };
@@ -46,26 +47,10 @@ type SimpleState = { key: string; status: "draft" | "sending" | "sent" | "dismis
 type ProgressState = ProgressDraft & SimpleState;
 type LeaveState = LeaveDraft & SimpleState;
 type SupportState = SupportTicketInput & SimpleState;
-type ChatMessage = { id: string; role: "user" | "assistant"; text: string; progressReports?: ProgressState[]; leaveRequests?: LeaveState[]; supportTickets?: SupportState[]; drafts?: DraftState[]; quickReports?: QuickState[]; taskReports?: ReportState[]; failed?: boolean; navigation?: AssistantNavigation };
+type ChatMessage = { id: string; role: "user" | "assistant"; text: string; progressReports?: ProgressState[]; leaveRequests?: LeaveState[]; supportTickets?: SupportState[]; drafts?: DraftState[]; quickReports?: QuickState[]; taskReports?: ReportState[]; failed?: boolean; navigation?: AssistantNavigation; streaming?: boolean; status?: string };
 
 const QUICK_CATEGORIES: [string, string][] = [["computer", "CNTT / Máy tính"], ["network", "Mạng / Internet"], ["printer_device", "Máy in / Thiết bị"], ["facilities", "Điện / Cơ sở vật chất"], ["official_document", "Công văn"], ["administration", "Hành chính"], ["other", "Khác"]];
 
-const SELF_SUGGESTIONS = [
-  "Hôm nay tôi cần làm gì trước?",
-  "Báo việc phát sinh hôm nay",
-  "Báo tiến độ việc đang làm",
-  "Xin nghỉ chiều thứ Sáu",
-  "Xuất báo cáo công việc tuần này",
-  "Chấm công tháng này của tôi",
-  "Mở danh sách việc của tôi",
-];
-
-const SUGGESTIONS = [
-  "Tóm tắt tình hình công việc hôm nay",
-  "Những việc nào đang trễ hạn?",
-  "Hôm nay ai trực, ai nghỉ phép?",
-  "Ai đang ít việc nhất ở từng phòng?",
-];
 const PRIORITY_LABELS = { low: "Thấp", normal: "Bình thường", high: "Cao", urgent: "Khẩn" } as const;
 const controlClass = "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900";
 let sequence = 0;
@@ -105,6 +90,7 @@ export default function AiAssistantShell({ userLabel, address = "anh/chị", isA
 export function AiAssistantChat({ address = "anh/chị", isAdmin = false, compact = false, intro, scope = "leader" }: { address?: string; isAdmin?: boolean; compact?: boolean; intro?: (ask: (text: string) => void) => ReactNode; scope?: "leader" | "self" }) {
   const { notify } = useActionFeedback();
   const router = useRouter();
+  const pathname = usePathname();
   const { user } = useAuth();
   const key = user?.id ? storageKey(user.id) : null;
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -208,7 +194,7 @@ export function AiAssistantChat({ address = "anh/chị", isAdmin = false, compac
 
   useEffect(() => {
     if (!restored || !key) return;
-    const recent = messages.slice(-40);
+    const recent = messages.filter((item) => !item.streaming).slice(-40);
     try { window.sessionStorage.setItem(key, JSON.stringify(recent)); } catch { /* storage full or blocked */ }
     const body = JSON.stringify(recent);
     if (body === savedRef.current) return;
@@ -228,8 +214,11 @@ export function AiAssistantChat({ address = "anh/chị", isAdmin = false, compac
     if (!question || busy) return;
     recognitionRef.current?.abort();
     const userMessage: ChatMessage = { id: nextId(), role: "user", text: file ? `${question}\n\n📎 ${file.name}` : question };
-    const history = [...messages.filter((item) => !item.failed), userMessage];
-    setMessages((current) => [...current, userMessage]);
+    const history = [...messages.filter((item) => !item.failed && !item.streaming), userMessage];
+    // Tin trả lời hiện ngay, chữ chảy dần vào; xong thì thay bằng câu trả lời đầy đủ kèm phiếu nháp.
+    const replyId = nextId();
+    setMessages((current) => [...current, userMessage, { id: replyId, role: "assistant", text: "", streaming: true, status: "Đang đọc câu hỏi…" }]);
+    const patchReply = (patch: (message: ChatMessage) => ChatMessage) => setMessages((current) => current.map((item) => item.id === replyId ? patch(item) : item));
     setInput("");
     setAttachment(null);
     setBusy(true);
@@ -237,27 +226,55 @@ export function AiAssistantChat({ address = "anh/chị", isAdmin = false, compac
       const response = await fetch("/api/assistant/chat", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ messages: history.map((item) => ({ role: item.role, text: item.text })), ...(file ? { attachment: { name: file.name, mediaType: file.mediaType, data: file.data } } : {}) }),
+        body: JSON.stringify({ stream: true, page: pathname, messages: history.map((item) => ({ role: item.role, text: item.text })), ...(file ? { attachment: { name: file.name, mediaType: file.mediaType, data: file.data } } : {}) }),
       });
-      const payload = await response.json().catch(() => null) as { ok?: boolean; text?: string; drafts?: TaskDraft[]; quickReports?: QuickReportDraft[]; taskReports?: TaskReportDraft[]; progressReports?: ProgressDraft[]; leaveRequests?: LeaveDraft[]; supportTickets?: SupportTicketInput[]; navigation?: AssistantNavigation } | null;
-      if (!payload?.text) throw new Error(response.status === 413 ? "Tệp quá lớn để gửi." : response.status === 403 ? "Tài khoản không có quyền dùng Trợ lý AI." : "Trợ lý AI tạm thời không phản hồi.");
-      setMessages((current) => [...current, {
-        id: nextId(),
+      type Payload = { ok?: boolean; text?: string; drafts?: TaskDraft[]; quickReports?: QuickReportDraft[]; taskReports?: TaskReportDraft[]; progressReports?: ProgressDraft[]; leaveRequests?: LeaveDraft[]; supportTickets?: SupportTicketInput[]; navigation?: AssistantNavigation };
+      let payload: Payload | null = null;
+      if (response.ok && response.body && (response.headers.get("content-type") ?? "").includes("ndjson")) {
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        const handle = (line: string) => {
+          if (!line.trim()) return;
+          let event: { type?: string; text?: string; delta?: string; reply?: Payload };
+          try { event = JSON.parse(line); } catch { return; }
+          if (event.type === "text" && event.delta) patchReply((item) => ({ ...item, text: item.text + event.delta, status: undefined }));
+          else if (event.type === "status" && event.text) patchReply((item) => ({ ...item, status: event.text }));
+          else if (event.type === "reset") patchReply((item) => ({ ...item, text: "" }));
+          else if (event.type === "done" && event.reply) payload = event.reply;
+        };
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split("\n");
+          buffer = lines.pop() ?? "";
+          lines.forEach(handle);
+        }
+        handle(buffer + decoder.decode());
+      } else {
+        payload = await response.json().catch(() => null) as Payload | null;
+      }
+      const final = payload as Payload | null;
+      if (!final?.text) throw new Error(response.status === 413 ? "Tệp quá lớn để gửi." : response.status === 403 ? "Tài khoản không có quyền dùng Trợ lý AI." : "Trợ lý AI tạm thời không phản hồi.");
+      const finished: ChatMessage = {
+        id: replyId,
         role: "assistant",
-        text: payload.text ?? "",
-        failed: payload.ok !== true,
-        drafts: (payload.drafts ?? []).map((draft, index) => ({ ...draft, key: `${nextId()}-${index}`, status: "draft" })),
-        progressReports: (payload.progressReports ?? []).map((draft, index) => ({ ...draft, key: `${nextId()}-p${index}`, status: "draft" })),
-        leaveRequests: (payload.leaveRequests ?? []).map((draft, index) => ({ ...draft, key: `${nextId()}-l${index}`, status: "draft" })),
-        supportTickets: (payload.supportTickets ?? []).map((draft, index) => ({ ...draft, key: `${nextId()}-s${index}`, status: "draft" })),
-        taskReports: (payload.taskReports ?? []).map((report, index) => ({ ...report, key: `${nextId()}-r${index}`, status: "draft" })),
-        quickReports: (payload.quickReports ?? []).map((draft, index) => ({ ...draft, key: `${nextId()}-q${index}`, requestId: crypto.randomUUID(), status: "draft" })),
-        ...(payload.navigation && isSafeAssistantHref(payload.navigation.href) ? { navigation: payload.navigation } : {}),
-      }]);
+        text: final.text ?? "",
+        failed: final.ok !== true,
+        drafts: (final.drafts ?? []).map((draft, index) => ({ ...draft, key: `${nextId()}-${index}`, status: "draft" })),
+        progressReports: (final.progressReports ?? []).map((draft, index) => ({ ...draft, key: `${nextId()}-p${index}`, status: "draft" })),
+        leaveRequests: (final.leaveRequests ?? []).map((draft, index) => ({ ...draft, key: `${nextId()}-l${index}`, status: "draft" })),
+        supportTickets: (final.supportTickets ?? []).map((draft, index) => ({ ...draft, key: `${nextId()}-s${index}`, status: "draft" })),
+        taskReports: (final.taskReports ?? []).map((report, index) => ({ ...report, key: `${nextId()}-r${index}`, status: "draft" })),
+        quickReports: (final.quickReports ?? []).map((draft, index) => ({ ...draft, key: `${nextId()}-q${index}`, requestId: crypto.randomUUID(), status: "draft" })),
+        ...(final.navigation && isSafeAssistantHref(final.navigation.href) ? { navigation: final.navigation } : {}),
+      };
+      patchReply(() => finished);
       // Trợ lý điều khiển màn hình chính: mở trang/danh sách đã lọc.
-      if (payload.navigation && isSafeAssistantHref(payload.navigation.href)) router.push(payload.navigation.href);
+      if (final.navigation && isSafeAssistantHref(final.navigation.href)) router.push(final.navigation.href);
     } catch (error) {
-      setMessages((current) => [...current, { id: nextId(), role: "assistant", text: error instanceof Error ? error.message : "Có lỗi xảy ra.", failed: true }]);
+      patchReply(() => ({ id: replyId, role: "assistant", text: error instanceof Error ? error.message : "Có lỗi xảy ra.", failed: true }));
     } finally {
       setBusy(false);
     }
@@ -433,10 +450,11 @@ export function AiAssistantChat({ address = "anh/chị", isAdmin = false, compac
           {messages.length === 0 && intro ? intro((text) => void send(text)) : messages.length === 0 ? <div className="m-auto max-w-xl text-center">
             <p className="font-semibold text-slate-800">Chào {address}, em có thể giúp gì cho {address} hôm nay?</p>
             <p className="mt-1 text-sm text-slate-500">{scope === "self" ? "Ví dụ: “Việc nào của tôi trễ hạn?”" : "Ví dụ: “Giao Lan viết bài phỏng vấn ông X, hạn thứ Sáu, ưu tiên cao”."}</p>
-            <div className={`mt-4 grid gap-2 ${compact ? "" : "sm:grid-cols-2"}`}>{(scope === "self" ? SELF_SUGGESTIONS : SUGGESTIONS).map((item) => <button key={item} type="button" onClick={() => void send(item)} className="rounded-xl border border-orange-200 bg-orange-50 px-3 py-2 text-left text-sm font-medium text-orange-900 hover:bg-orange-100">{item}</button>)}</div>
+            <div className={`mt-4 grid gap-2 ${compact ? "" : "sm:grid-cols-2"}`}>{pageSuggestions(pathname, scope).map((item) => <button key={item} type="button" onClick={() => void send(item)} className="rounded-xl border border-orange-200 bg-orange-50 px-3 py-2 text-left text-sm font-medium text-orange-900 hover:bg-orange-100">{item}</button>)}</div>
           </div> : messages.map((message) => <div key={message.id} className={`flex flex-col gap-2 ${message.role === "user" ? "items-end" : "items-start"}`}>
             <div className={`max-w-[92%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed sm:max-w-[80%] ${message.role === "user" ? "bg-orange-700 text-white" : message.failed ? "border border-red-200 bg-red-50 text-red-800" : "bg-slate-100 text-slate-900"}`}>
-              {message.role === "user" ? <p className="whitespace-pre-wrap">{message.text}</p> : <RichText text={message.text} />}
+              {message.role === "user" ? <p className="whitespace-pre-wrap">{message.text}</p> : message.streaming && !message.text ? null : <RichText text={message.text} />}
+              {message.streaming && message.status ? <p role="status" className="flex items-center gap-2 text-sm text-slate-500"><span className="h-2 w-2 animate-pulse rounded-full bg-orange-500" />{message.status}</p> : null}
             </div>
             {message.navigation ? <Link href={message.navigation.href} className="inline-flex items-center gap-1.5 rounded-full border border-orange-200 bg-orange-50 px-3 py-1 text-xs font-semibold text-orange-800 hover:bg-orange-100"><span aria-hidden="true">↗</span>Đã mở: {message.navigation.label}</Link> : null}
             {message.progressReports?.map((draft) => <ProgressCard key={draft.key} draft={draft} onChange={(patch) => updateSimple("progressReports", draft.key, patch)} onSend={() => void sendSimple("progressReports", draft, `/api/tasks/${draft.taskId}/progress-reports`, { reportedOn: draft.reportedOn, reportStatus: draft.reportStatus, progressText: draft.progressText, blockers: draft.blockers || null }, "Đã gửi báo cáo tiến độ.")} />)}
@@ -451,7 +469,7 @@ export function AiAssistantChat({ address = "anh/chị", isAdmin = false, compac
             </div> : null}
             {message.drafts?.map((draft) => <DraftCard key={draft.key} draft={draft} assigners={isAdmin ? assigners : null} onChange={(patch) => updateDraft(draft.key, patch)} onAssign={() => void assign(draft)} />)}
           </div>)}
-          {busy ? <div className="flex items-center gap-2 text-sm text-slate-500"><span className="h-2 w-2 animate-pulse rounded-full bg-orange-500" />Trợ lý đang tra cứu…</div> : null}
+          {busy && !messages.some((item) => item.streaming) ? <div className="flex items-center gap-2 text-sm text-slate-500"><span className="h-2 w-2 animate-pulse rounded-full bg-orange-500" />Trợ lý đang tra cứu…</div> : null}
           <div ref={bottomRef} />
         </section>
 

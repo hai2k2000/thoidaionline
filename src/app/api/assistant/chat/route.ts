@@ -1,6 +1,7 @@
 import { loadAssistantAddress } from "@/lib/aiAssistantAddress";
 import { apiError, apiJson, requireMutationActor } from "@/lib/serverApi";
-import { newAssistantMeter, runAssistant } from "@/lib/aiAssistantAgent";
+import { newAssistantMeter, runAssistant, type AssistantReply, type AssistantStreamEvent } from "@/lib/aiAssistantAgent";
+import { parsePageContext } from "@/lib/aiAssistantPage.mjs";
 import { addToMonthCost, alertBudgetIfOver, checkAiLimits, loadAiSettings, monthCostUsd } from "@/lib/aiAssistantLimits";
 import { AI_FILE_KIND_LABELS, fileAllowed, normalizeHistory } from "@/lib/aiAssistantPolicy.mjs";
 import { userCanUseAiAssistant } from "@/lib/aiAssistantAccess";
@@ -25,7 +26,7 @@ export async function POST(request: Request) {
   const actor = guard.actor;
   if (!await userCanUseAiAssistant(actor)) return apiError("forbidden", 403);
 
-  const body = await request.json().catch(() => null) as { messages?: unknown; attachment?: unknown } | null;
+  const body = await request.json().catch(() => null) as { messages?: unknown; attachment?: unknown; page?: unknown; stream?: unknown } | null;
   const history = normalizeHistory(body?.messages);
   if (!history) return apiError("invalid_request", 400);
   const attachment = parseAttachment(body?.attachment);
@@ -46,7 +47,9 @@ export async function POST(request: Request) {
   if (!limit.ok) return apiJson({ ok: false, code: limit.code, text: limit.text }, 429);
 
   const meter = newAssistantMeter();
-  const reply = await runAssistant({
+  const page = parsePageContext(body?.page);
+  const address = await loadAssistantAddress(actor.id, actor.full_name);
+  const run = (onEvent?: (event: AssistantStreamEvent) => void) => runAssistant({
     actor: {
       id: actor.id,
       departmentId: actor.department_id,
@@ -56,38 +59,65 @@ export async function POST(request: Request) {
       rbacPermissions: actor.rbacPermissions,
     },
     actorName: actor.full_name,
-    address: await loadAssistantAddress(actor.id, actor.full_name),
+    address,
     history,
     attachment,
+    page,
+    onEvent,
   }, meter);
 
-  const question = history[history.length - 1]?.text ?? "";
-  await serverSupabase.from("audit_logs").insert({
-    actor_id: actor.id,
-    module: "ai_assistant",
-    entity_type: "chat",
-    action: reply.ok ? "answer" : `error:${reply.code}`,
-    new_data: {
-      question_length: question.length,
-      attachment: attachment ? attachment.mediaType : null,
-      tools: reply.ok ? reply.toolsUsed : [],
-      drafts: reply.ok ? reply.drafts.length : 0,
-      model: meter.model,
-      calls: meter.calls,
-      input_tokens: meter.inputTokens,
-      output_tokens: meter.outputTokens,
-      cache_read_tokens: meter.cacheReadTokens,
-      cache_write_tokens: meter.cacheWriteTokens,
-      cost_usd: meter.costUsd,
-    },
-  }).then(({ error }) => {
-    if (error) console.error("[ai-assistant] audit insert failed", { code: error.code });
-  });
+  const finish = async (reply: AssistantReply) => {
+    const question = history[history.length - 1]?.text ?? "";
+    await serverSupabase.from("audit_logs").insert({
+      actor_id: actor.id,
+      module: "ai_assistant",
+      entity_type: "chat",
+      action: reply.ok ? "answer" : `error:${reply.code}`,
+      new_data: {
+        question_length: question.length,
+        attachment: attachment ? attachment.mediaType : null,
+        tools: reply.ok ? reply.toolsUsed : [],
+        drafts: reply.ok ? reply.drafts.length : 0,
+        model: meter.model,
+        calls: meter.calls,
+        input_tokens: meter.inputTokens,
+        output_tokens: meter.outputTokens,
+        cache_read_tokens: meter.cacheReadTokens,
+        cache_write_tokens: meter.cacheWriteTokens,
+        cost_usd: meter.costUsd,
+      },
+    }).then(({ error }) => {
+      if (error) console.error("[ai-assistant] audit insert failed", { code: error.code });
+    });
 
-  if (meter.costUsd > 0) {
-    addToMonthCost(meter.costUsd);
-    void monthCostUsd().then(alertBudgetIfOver).catch(() => undefined);
+    if (meter.costUsd > 0) {
+      addToMonthCost(meter.costUsd);
+      void monthCostUsd().then(alertBudgetIfOver).catch(() => undefined);
+    }
+  };
+
+  if (body?.stream !== true) {
+    const reply = await run();
+    await finish(reply);
+    return apiJson(reply, reply.ok ? 200 : reply.code === "not_configured" ? 503 : 502);
   }
 
-  return apiJson(reply, reply.ok ? 200 : reply.code === "not_configured" ? 503 : 502);
+  // Trả lời theo luồng: mỗi dòng một sự kiện JSON (status, text, reset), dòng cuối là {type:"done", reply}.
+  const encoder = new TextEncoder();
+  const body$ = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      const write = (value: unknown) => { try { controller.enqueue(encoder.encode(`${JSON.stringify(value)}\n`)); } catch { /* client closed */ } };
+      write({ type: "status", text: "Đang đọc câu hỏi…" });
+      let reply: AssistantReply;
+      try {
+        reply = await run(write);
+      } catch {
+        reply = { ok: false, code: "upstream_error", text: "Trợ lý AI tạm thời không phản hồi, thử lại sau." };
+      }
+      write({ type: "done", reply });
+      try { controller.close(); } catch { /* already closed */ }
+      await finish(reply);
+    },
+  });
+  return new Response(body$, { headers: { "content-type": "application/x-ndjson; charset=utf-8", "cache-control": "no-store, no-transform", "x-accel-buffering": "no" } });
 }
