@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 type NotificationItem = {
   key: string;
-  kind: "assignment" | "deadline" | "comment" | "status" | "deadline_change";
+  kind: "assignment" | "department_collaboration" | "deadline" | "comment" | "status" | "deadline_change" | "assistant";
   title: string;
   message: string;
   href: string;
@@ -19,6 +19,8 @@ const kindClass: Record<NotificationItem["kind"], string> = {
   comment: "bg-amber-100 text-amber-700",
   status: "bg-emerald-100 text-emerald-700",
   deadline_change: "bg-orange-100 text-orange-700",
+  department_collaboration: "bg-sky-100 text-sky-700",
+  assistant: "bg-violet-100 text-violet-700",
 };
 
 const timeText = (value: string) => new Intl.DateTimeFormat("vi-VN", {
