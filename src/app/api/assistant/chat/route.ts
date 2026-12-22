@@ -17,7 +17,7 @@ export async function GET() {
   if (!user) return apiError("unauthenticated", 401);
   if (!await userCanUseAiAssistant(user)) return apiError("forbidden", 403);
   const [address, settings] = await Promise.all([loadAssistantAddress(user.id, user.full_name), loadAiSettings()]);
-  return apiJson({ address, allowedFileTypes: settings.allowed_file_types });
+  return apiJson({ address, allowedFileTypes: settings.allowed_file_types, speech: Boolean(process.env.GOOGLE_TTS_API_KEY) });
 }
 
 export async function POST(request: Request) {

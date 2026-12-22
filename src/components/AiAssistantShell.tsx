@@ -117,10 +117,36 @@ export function AiAssistantChat({ address = "anh/chị", isAdmin = false, compac
     let cancelled = false;
     fetch("/api/assistant/chat", { cache: "no-store" })
       .then((response) => (response.ok ? response.json() : null))
-      .then((data: { allowedFileTypes?: unknown } | null) => { if (!cancelled) setFileKinds(normalizeFileKinds(data?.allowedFileTypes)); })
+      .then((data: { allowedFileTypes?: unknown; speech?: unknown } | null) => { if (!cancelled) { setFileKinds(normalizeFileKinds(data?.allowedFileTypes)); setCanSpeak(data?.speech === true); } })
       .catch(() => undefined);
     return () => { cancelled = true; };
   }, []);
+  // Đọc câu trả lời thành tiếng (Google TTS): chỉ hiện nút loa khi máy chủ đã có khoá.
+  const [canSpeak, setCanSpeak] = useState(false);
+  const [speakingId, setSpeakingId] = useState<string | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  useEffect(() => () => { audioRef.current?.pause(); }, []);
+  const toggleSpeak = async (id: string, text: string) => {
+    audioRef.current?.pause();
+    audioRef.current = null;
+    if (speakingId === id) { setSpeakingId(null); return; }
+    setSpeakingId(id);
+    try {
+      const response = await fetch("/api/assistant/speech", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text }) });
+      const data = await response.json().catch(() => null) as { ok?: boolean; audio?: string; text?: string } | null;
+      if (!response.ok || !data?.audio) throw new Error(data?.text || "Chưa đọc được, thử lại sau.");
+      const bytes = Uint8Array.from(atob(data.audio), (char) => char.charCodeAt(0));
+      const url = URL.createObjectURL(new Blob([bytes], { type: "audio/mpeg" }));
+      const audio = new Audio(url);
+      audioRef.current = audio;
+      audio.onpause = () => URL.revokeObjectURL(url);
+      audio.onended = () => setSpeakingId((current) => (current === id ? null : current));
+      await audio.play();
+    } catch (error) {
+      setSpeakingId((current) => (current === id ? null : current));
+      notify("error", error instanceof Error ? error.message : "Chưa đọc được, thử lại sau.");
+    }
+  };
   const canAttach = fileKinds.length > 0;
   const fileLabel = fileKinds.map((kind) => AI_FILE_KIND_LABELS[kind]).join(", ");
   const accept = fileKinds.flatMap((kind) => AI_FILE_EXTENSIONS[kind]).join(",");
@@ -530,6 +556,7 @@ export function AiAssistantChat({ address = "anh/chị", isAdmin = false, compac
               {message.role === "user" ? <p className="whitespace-pre-wrap">{message.text}</p> : message.streaming && !message.text ? null : <RichText text={message.text} />}
               {message.streaming && message.status ? <p role="status" className="flex items-center gap-2 text-sm text-slate-500"><span className="h-2 w-2 animate-pulse rounded-full bg-orange-500" />{message.status}</p> : null}
             </div>
+            {canSpeak && message.role === "assistant" && !message.streaming && !message.failed && message.text ? <button type="button" onClick={() => void toggleSpeak(message.id, message.text)} aria-pressed={speakingId === message.id} aria-label={speakingId === message.id ? "Dừng đọc" : "Đọc câu trả lời"} className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-orange-700"><svg aria-hidden="true" viewBox="0 0 20 20" className="h-4 w-4 fill-none stroke-current" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M3 8v4h3l4 3.5v-11L6 8H3z" />{speakingId === message.id ? null : <path d="M13.5 7.5a3.5 3.5 0 0 1 0 5M15.5 5.5a6.5 6.5 0 0 1 0 9" />}</svg>{speakingId === message.id ? "Dừng đọc" : "Đọc"}</button> : null}
             {message.navigation ? <Link href={message.navigation.href} className="inline-flex items-center gap-1.5 rounded-full border border-orange-200 bg-orange-50 px-3 py-1 text-xs font-semibold text-orange-800 hover:bg-orange-100"><span aria-hidden="true">↗</span>Đã mở: {message.navigation.label}</Link> : null}
             {message.progressReports?.map((draft) => <ProgressCard key={draft.key} draft={draft} onChange={(patch) => updateSimple("progressReports", draft.key, patch)} onSend={() => void sendSimple("progressReports", draft, `/api/tasks/${draft.taskId}/progress-reports`, { reportedOn: draft.reportedOn, reportStatus: draft.reportStatus, progressText: draft.progressText, blockers: draft.blockers || null }, "Đã gửi báo cáo tiến độ.")} />)}
             {message.leaveRequests?.map((draft) => <LeaveCard key={draft.key} draft={draft} onChange={(patch) => updateSimple("leaveRequests", draft.key, patch)} onSend={() => void sendSimple("leaveRequests", draft, "/api/leave-requests", { startDate: draft.startDate, endDate: draft.endDate, startPeriod: draft.startPeriod, endPeriod: draft.endPeriod, leaveType: draft.leaveType, reason: draft.reason }, "Đã gửi đơn, chờ duyệt.")} />)}

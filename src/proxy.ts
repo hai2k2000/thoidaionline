@@ -18,6 +18,7 @@ function nextWithNonce(request: NextRequest) {
     style-src 'self' 'unsafe-inline';
     script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${isDevelopment ? " 'unsafe-eval'" : ""};
     connect-src 'self' https: blob:;
+    media-src 'self' blob:;
     worker-src 'self';
     manifest-src 'self';
     object-src 'none';
