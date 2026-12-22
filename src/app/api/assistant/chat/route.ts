@@ -8,6 +8,7 @@ import { userCanUseAiAssistant } from "@/lib/aiAssistantAccess";
 import { serverSupabase } from "@/lib/serverSupabase";
 import { parseAttachment } from "@/lib/aiAssistantAttachment";
 import { getSessionUser } from "@/lib/serverSession";
+import { voiceConfig } from "@/lib/aiVoice.mjs";
 
 export const maxDuration = 120;
 
@@ -17,7 +18,7 @@ export async function GET() {
   if (!user) return apiError("unauthenticated", 401);
   if (!await userCanUseAiAssistant(user)) return apiError("forbidden", 403);
   const [address, settings] = await Promise.all([loadAssistantAddress(user.id, user.full_name), loadAiSettings()]);
-  return apiJson({ address, allowedFileTypes: settings.allowed_file_types });
+  return apiJson({ address, allowedFileTypes: settings.allowed_file_types, voice: voiceConfig(process.env).enabled });
 }
 
 export async function POST(request: Request) {
@@ -26,7 +27,7 @@ export async function POST(request: Request) {
   const actor = guard.actor;
   if (!await userCanUseAiAssistant(actor)) return apiError("forbidden", 403);
 
-  const body = await request.json().catch(() => null) as { messages?: unknown; attachment?: unknown; page?: unknown; stream?: unknown } | null;
+  const body = await request.json().catch(() => null) as { messages?: unknown; attachment?: unknown; page?: unknown; stream?: unknown; voice?: unknown } | null;
   const history = normalizeHistory(body?.messages);
   if (!history) return apiError("invalid_request", 400);
   const attachment = parseAttachment(body?.attachment);
@@ -63,6 +64,7 @@ export async function POST(request: Request) {
     history,
     attachment,
     page,
+    voice: body?.voice === true && voiceConfig(process.env).enabled,
     onEvent,
   }, meter);
 

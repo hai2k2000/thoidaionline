@@ -27,3 +27,11 @@ WebView Android không nhận giọng nói được, nên từ bản app 1.0.6 n
 trang thấy `window.__tdNativeSpeech` thì gọi `flutter_inappwebview.callHandler("tdSpeechStart")`
 (chữ tạm đổ về qua `window.__tdSpeechPartial`), bấm lại thì gọi `tdSpeechStop`. App cần quyền RECORD_AUDIO;
 người dùng tự cho phép khi app hỏi lần đầu. Bản app cũ không có cờ này thì nút micro ẩn như trước.
+
+## Trả lời bằng giọng (Google Chirp 3 HD)
+
+- Bật khi máy chủ có `GOOGLE_TTS_API_KEY` (khoá API của dự án Google Cloud, chỉ cho phép Cloud Text-to-Speech API). `AI_TTS_ENABLED=0` để tắt.
+- Tuỳ chọn: `AI_TTS_VOICE` (mặc định `vi-VN-Chirp3-HD-Aoede`, giọng nữ; giọng nam ví dụ `vi-VN-Chirp3-HD-Charon`), `AI_TTS_DAILY_CHARS` (mặc định 30000 ký tự/người/ngày), `AI_TTS_SPEAKING_RATE` (mặc định 1.05).
+- Người dùng bật nút loa trong ô Trợ lý; trợ lý trả lời ngắn kiểu văn nói, đọc từng câu qua `POST /api/assistant/speech` (MP3), đọc xong tự mở micro nghe tiếp. Bấm micro hoặc gửi câu mới thì dừng đọc.
+- Mỗi lần đọc ghi `audit_logs` (entity_type `speech`, chars, cost_usd = 30 USD/1 triệu ký tự, chưa trừ phần miễn phí) và tính vào ngân sách tháng.
+- Số tiền, việc cần lưu vẫn hiện trên màn hình (phiếu nháp), người dùng tự bấm Lưu.

@@ -26,7 +26,7 @@ export async function GET() {
     serverSupabase.from("audit_logs").select("actor_id,action,entity_type")
       .eq("module", "ai_assistant").gte("created_at", since).limit(50000),
     loadAiSettings(),
-    loadChatLogs(since),
+    loadChatLogs(since, undefined, ["chat", "speech"]),
     // Cột hạn mức riêng có thể chưa có nếu migration chưa chạy: đọc tách riêng để không làm hỏng danh sách.
     serverSupabase.from("staff_users").select("id,ai_assistant_daily_limit").eq("active", true).limit(2000),
   ]);
@@ -35,7 +35,7 @@ export async function GET() {
   for (const row of chats) {
     if (!row.actor_id) continue;
     costs.set(row.actor_id, (costs.get(row.actor_id) ?? 0) + (Number(row.new_data?.cost_usd) || 0));
-    if (new Date(row.created_at) >= new Date(dayStart)) todayCounts.set(row.actor_id, (todayCounts.get(row.actor_id) ?? 0) + 1);
+    if (row.entity_type === "chat" && new Date(row.created_at) >= new Date(dayStart)) todayCounts.set(row.actor_id, (todayCounts.get(row.actor_id) ?? 0) + 1);
   }
   const limits = new Map<string, number | null>(((personalLimits.error ? [] : personalLimits.data) ?? []).map((row) => [String((row as { id: string }).id), (row as { ai_assistant_daily_limit: number | null }).ai_assistant_daily_limit ?? null]));
   const monthCost = totalCost(chats);
@@ -46,7 +46,7 @@ export async function GET() {
     if (!row.actor_id) continue;
     const entry = counts.get(row.actor_id) ?? { questions: 0, drafts: 0 };
     if (row.entity_type === "chat" && row.action === "answer") entry.questions += 1;
-    else if (!["chat", "access", "settings"].includes(row.entity_type)) entry.drafts += 1;
+    else if (!["chat", "access", "settings", "speech"].includes(row.entity_type)) entry.drafts += 1;
     counts.set(row.actor_id, entry);
   }
   type Row = { id: string; full_name: string; username: string | null; ai_assistant_enabled: boolean | null; roles: { code: string; name: string } | null; departments: { name: string } | null };

@@ -28,14 +28,14 @@ export async function loadAiSettings(): Promise<AiAssistantSettings> {
   };
 }
 
-type ChatLog = { actor_id: string | null; new_data: { cost_usd?: number } | null; created_at: string };
+type ChatLog = { actor_id: string | null; entity_type?: string; new_data: { cost_usd?: number } | null; created_at: string };
 
 /** Các lượt hỏi Trợ lý từ một thời điểm, kèm chi phí ước tính đã ghi. */
-export async function loadChatLogs(since: string, actorId?: string): Promise<ChatLog[]> {
+export async function loadChatLogs(since: string, actorId?: string, entityTypes: string[] = ["chat"]): Promise<ChatLog[]> {
   const rows: ChatLog[] = [];
   for (let page = 0; page < 20; page += 1) {
-    let query = serverSupabase.from("audit_logs").select("actor_id,new_data,created_at")
-      .eq("module", "ai_assistant").eq("entity_type", "chat").gte("created_at", since)
+    let query = serverSupabase.from("audit_logs").select("actor_id,entity_type,new_data,created_at")
+      .eq("module", "ai_assistant").in("entity_type", entityTypes).gte("created_at", since)
       .order("created_at", { ascending: true }).range(page * 1000, page * 1000 + 999);
     if (actorId) query = query.eq("actor_id", actorId);
     const { data, error } = await query;
@@ -53,7 +53,8 @@ let monthCache: { key: string; at: number; cost: number } | null = null;
 export async function monthCostUsd(): Promise<number> {
   const key = vietnamMonthKey();
   if (monthCache && monthCache.key === key && Date.now() - monthCache.at < 120_000) return monthCache.cost;
-  const cost = costOf(await loadChatLogs(vietnamMonthStart()));
+  // Gồm cả tiền đọc giọng (entity_type "speech").
+  const cost = costOf(await loadChatLogs(vietnamMonthStart(), undefined, ["chat", "speech"]));
   monthCache = { key, at: Date.now(), cost };
   return cost;
 }
