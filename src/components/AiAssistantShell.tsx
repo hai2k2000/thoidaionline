@@ -10,6 +10,7 @@ import { responseErrorMessage } from "@/lib/actionFeedback";
 import { draftToAssignPayload, isSafeAssistantHref, type AssistantNavigation, type QuickReportDraft, type QuickReportDraftRow, type TaskDraft, type TaskReportDraft, type ProgressDraft, type LeaveDraft } from "@/lib/aiAssistantPolicy.mjs";
 import { AI_FILE_EXTENSIONS, AI_FILE_KIND_LABELS, fileAllowed, normalizeFileKinds, type AiFileKind } from "@/lib/aiAssistantPolicy.mjs";
 import { pageSuggestions } from "@/lib/aiAssistantPage.mjs";
+import { speakableText, speechChunks } from "@/lib/aiVoice.mjs";
 import { SUPPORT_TICKET_CATEGORY_LABELS, type SupportTicketCategory, type SupportTicketInput } from "@/lib/supportTickets.mjs";
 
 type Assigner = { id: string; label: string };
@@ -113,11 +114,20 @@ export function AiAssistantChat({ address = "anh/chị", isAdmin = false, compac
   const fileRef = useRef<HTMLInputElement>(null);
   // Mặc định chỉ chat: chỉ hiện nút đính kèm khi Admin đã bật ít nhất một loại tệp.
   const [fileKinds, setFileKinds] = useState<AiFileKind[]>([]);
+  // Trả lời bằng giọng (Google Chirp): chỉ hiện nút khi máy chủ đã có khoá; bật/tắt lưu trên máy.
+  const [voiceAvailable, setVoiceAvailable] = useState(false);
+  const [voiceOn, setVoiceOn] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
   useEffect(() => {
     let cancelled = false;
     fetch("/api/assistant/chat", { cache: "no-store" })
       .then((response) => (response.ok ? response.json() : null))
-      .then((data: { allowedFileTypes?: unknown } | null) => { if (!cancelled) setFileKinds(normalizeFileKinds(data?.allowedFileTypes)); })
+      .then((data: { allowedFileTypes?: unknown; voice?: unknown } | null) => {
+        if (cancelled) return;
+        setFileKinds(normalizeFileKinds(data?.allowedFileTypes));
+        setVoiceAvailable(data?.voice === true);
+        try { setVoiceOn(data?.voice === true && window.localStorage.getItem("td-ai-voice") === "1"); } catch { /* bỏ qua */ }
+      })
       .catch(() => undefined);
     return () => { cancelled = true; };
   }, []);
@@ -145,6 +155,70 @@ export function AiAssistantChat({ address = "anh/chị", isAdmin = false, compac
   };
 
   /** Nói thay gõ: nhận giọng tiếng Việt của trình duyệt, chữ hiện dần vào ô nhập để sửa trước khi gửi. */
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const speakSessionRef = useRef(0);
+  const listenAfterSpeakRef = useRef<() => void>(() => undefined);
+  const stopSpeaking = () => {
+    speakSessionRef.current += 1;
+    const audio = audioRef.current;
+    if (audio) { audio.pause(); audio.removeAttribute("src"); }
+    setSpeaking(false);
+  };
+  const audioElement = () => {
+    if (!audioRef.current) audioRef.current = new Audio();
+    return audioRef.current;
+  };
+  const fetchSpeech = async (text: string, session: number) => {
+    const response = await fetch("/api/assistant/speech", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text }) });
+    if (speakSessionRef.current !== session) return null;
+    if (!response.ok || !(response.headers.get("content-type") ?? "").includes("audio")) {
+      const data = await response.json().catch(() => null) as { text?: string } | null;
+      throw new Error(data?.text ?? "Không đọc được giọng lúc này.");
+    }
+    return URL.createObjectURL(await response.blob());
+  };
+  /** Đọc câu trả lời: chia câu, câu đầu phát ngay, tải trước câu sau; đọc xong thì mở micro nghe tiếp. */
+  const speak = async (markdown: string) => {
+    stopSpeaking();
+    const chunks = speechChunks(speakableText(markdown));
+    if (!chunks.length) return;
+    const session = speakSessionRef.current;
+    const audio = audioElement();
+    setSpeaking(true);
+    let next: Promise<string | null> = fetchSpeech(chunks[0], session);
+    try {
+      for (let index = 0; index < chunks.length; index += 1) {
+        const url = await next;
+        if (!url || speakSessionRef.current !== session) return;
+        next = index + 1 < chunks.length ? fetchSpeech(chunks[index + 1], session) : Promise.resolve(null);
+        next.catch(() => undefined);
+        await new Promise<void>((resolve, reject) => {
+          audio.onended = () => resolve();
+          audio.onerror = () => reject(new Error("Không phát được âm thanh."));
+          audio.src = url;
+          audio.play().catch(reject);
+        }).finally(() => URL.revokeObjectURL(url));
+        if (speakSessionRef.current !== session) return;
+      }
+      if (speakSessionRef.current === session) { setSpeaking(false); listenAfterSpeakRef.current(); }
+    } catch (error) {
+      if (speakSessionRef.current === session) {
+        setSpeaking(false);
+        notify("error", error instanceof Error ? error.message : "Không đọc được giọng lúc này.");
+      }
+    }
+  };
+  const toggleVoice = () => {
+    const on = !voiceOn;
+    setVoiceOn(on);
+    try { window.localStorage.setItem("td-ai-voice", on ? "1" : "0"); } catch { /* bỏ qua */ }
+    if (!on) { stopSpeaking(); return; }
+    // Mở khoá phát âm thanh ngay trong lúc bấm (Safari/iPhone chỉ cho phát khi có thao tác của người dùng).
+    const audio = audioElement();
+    audio.muted = true;
+    void audio.play().catch(() => undefined).finally(() => { audio.pause(); audio.muted = false; });
+  };
+
   const stopListeningNow = (session: number) => {
     if (micSessionRef.current !== session) return;
     micSessionRef.current += 1;
@@ -166,6 +240,7 @@ export function AiAssistantChat({ address = "anh/chị", isAdmin = false, compac
   };
 
   const toggleListening = () => {
+    if (speaking) stopSpeaking();
     if (listening) {
       // Bấm lại luôn dừng được: xin dừng tử tế, 1,5 giây không xong thì cắt hẳn.
       const session = micSessionRef.current;
@@ -229,6 +304,9 @@ export function AiAssistantChat({ address = "anh/chị", isAdmin = false, compac
     catch { stopListeningNow(session); notify("error", "Không bật được micro trên thiết bị này. Anh gõ giúp em nhé."); }
   };
 
+  // Trò chuyện: đọc xong câu trả lời thì tự mở micro nghe tiếp (nếu có micro).
+  useEffect(() => () => { speakSessionRef.current += 1; audioRef.current?.pause(); }, []);
+
   useEffect(() => {
     if (!isAdmin) return;
     const controller = new AbortController();
@@ -287,6 +365,7 @@ export function AiAssistantChat({ address = "anh/chị", isAdmin = false, compac
     const question = text.trim() || (file ? MEETING_PROMPT : "");
     if (!question || busy) return;
     recognitionRef.current?.abort();
+    stopSpeaking();
     const userMessage: ChatMessage = { id: nextId(), role: "user", text: file ? `${question}\n\n📎 ${file.name}` : question };
     const history = [...messages.filter((item) => !item.failed && !item.streaming), userMessage];
     // Tin trả lời hiện ngay, chữ chảy dần vào; xong thì thay bằng câu trả lời đầy đủ kèm phiếu nháp.
@@ -300,7 +379,7 @@ export function AiAssistantChat({ address = "anh/chị", isAdmin = false, compac
       const response = await fetch("/api/assistant/chat", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ stream: true, page: pathname, messages: history.map((item) => ({ role: item.role, text: item.text })), ...(file ? { attachment: { name: file.name, mediaType: file.mediaType, data: file.data } } : {}) }),
+        body: JSON.stringify({ stream: true, page: pathname, voice: voiceOn, messages: history.map((item) => ({ role: item.role, text: item.text })), ...(file ? { attachment: { name: file.name, mediaType: file.mediaType, data: file.data } } : {}) }),
       });
       type Payload = { ok?: boolean; text?: string; drafts?: TaskDraft[]; quickReports?: QuickReportDraft[]; taskReports?: TaskReportDraft[]; progressReports?: ProgressDraft[]; leaveRequests?: LeaveDraft[]; supportTickets?: SupportTicketInput[]; navigation?: AssistantNavigation };
       let payload: Payload | null = null;
@@ -345,6 +424,7 @@ export function AiAssistantChat({ address = "anh/chị", isAdmin = false, compac
         ...(final.navigation && isSafeAssistantHref(final.navigation.href) ? { navigation: final.navigation } : {}),
       };
       patchReply(() => finished);
+      if (voiceOn && final.ok === true && finished.text) void speak(finished.text);
       // Trợ lý điều khiển màn hình chính: mở trang/danh sách đã lọc.
       if (final.navigation && isSafeAssistantHref(final.navigation.href)) router.push(final.navigation.href);
     } catch (error) {
@@ -557,6 +637,7 @@ export function AiAssistantChat({ address = "anh/chị", isAdmin = false, compac
             {canAttach ? <input ref={fileRef} type="file" accept={accept} className="hidden" onChange={(event) => { void attach(event.target.files?.[0]); event.target.value = ""; }} /> : null}
             <div className="flex flex-col justify-end gap-1">
               {canAttach ? <button type="button" onClick={() => fileRef.current?.click()} disabled={busy} aria-label={`Đính kèm tệp (${fileLabel})`} title={`Đính kèm tệp (${fileLabel})`} className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-orange-700 disabled:opacity-50"><svg aria-hidden="true" viewBox="0 0 20 20" className="h-5 w-5 fill-none stroke-current" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M14.5 9.5 9 15a3.5 3.5 0 0 1-5-5l6-6a2.3 2.3 0 0 1 3.3 3.3L7.6 13a1.2 1.2 0 0 1-1.7-1.7L11 6.2" /></svg></button> : null}
+              {voiceAvailable ? <button type="button" onClick={speaking ? stopSpeaking : toggleVoice} aria-pressed={voiceOn} aria-label={speaking ? "Dừng đọc" : voiceOn ? "Tắt trả lời bằng giọng" : "Bật trả lời bằng giọng"} title={speaking ? "Dừng đọc" : voiceOn ? "Đang trả lời bằng giọng (bấm để tắt)" : "Trả lời bằng giọng"} className={`flex h-9 w-9 items-center justify-center rounded-lg ${speaking ? "animate-pulse bg-orange-700 text-white" : voiceOn ? "bg-orange-100 text-orange-700" : "text-slate-500 hover:bg-slate-100 hover:text-orange-700"}`}><svg aria-hidden="true" viewBox="0 0 20 20" className="h-5 w-5 fill-none stroke-current" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M3.5 8v4h3l4 3.5v-11l-4 3.5z" />{voiceOn ? <path d="M13.5 7.5a3.5 3.5 0 0 1 0 5M15.5 5.5a6.3 6.3 0 0 1 0 9" /> : <path d="M14 8l4 4M18 8l-4 4" />}</svg></button> : null}
               {canListen ? <button type="button" onClick={toggleListening} disabled={busy} aria-pressed={listening} aria-label={listening ? "Dừng nghe" : "Nói thay gõ"} title={listening ? "Dừng nghe" : "Nói thay gõ (tiếng Việt)"} className={`flex h-9 w-9 items-center justify-center rounded-lg disabled:opacity-50 ${listening ? "bg-red-600 text-white" : "text-slate-500 hover:bg-slate-100 hover:text-orange-700"}`}><svg aria-hidden="true" viewBox="0 0 20 20" className="h-5 w-5 fill-none stroke-current" strokeWidth="1.7" strokeLinecap="round"><rect x="7" y="2.5" width="6" height="10" rx="3" /><path d="M4.5 9.5a5.5 5.5 0 0 0 11 0M10 15v2.5" /></svg></button> : null}
             </div>
             <label className="sr-only" htmlFor={compact ? "assistant-dock-input" : "assistant-input"}>Nội dung hỏi trợ lý</label>

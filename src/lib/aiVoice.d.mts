@@ -1,0 +1,10 @@
+export const DEFAULT_TTS_VOICE: string;
+export const TTS_USD_PER_CHAR: number;
+export const TTS_MAX_CHARS_PER_REQUEST: number;
+export const DEFAULT_TTS_DAILY_CHARS: number;
+export function voiceConfig(env?: Record<string, string | undefined>): { enabled: boolean; voice: string; dailyChars: number; speakingRate: number };
+export function speakableText(markdown: string): string;
+export function speechChunks(text: string, max?: number): string[];
+export function validateSpeechText(raw: unknown): string | null;
+export function ttsCostUsd(chars: number): number;
+export const VOICE_PROMPT: string;

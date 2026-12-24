@@ -6,6 +6,7 @@ import { attachmentBlocks, type AssistantAttachment } from "@/lib/aiAssistantAtt
 import { listMemories, memoryPromptBlock } from "@/lib/aiAssistantMemory";
 import { getRoleAccessPolicy } from "@/components/appNavState";
 import { pagePromptBlock, toolStatusText, type AssistantPageContext } from "@/lib/aiAssistantPage.mjs";
+import { VOICE_PROMPT } from "@/lib/aiVoice.mjs";
 import { assistantModules, assistantScope, estimateCostUsd, vietnamToday, type AssistantTurn, type QuickReportDraft, type TaskDraft, type TaskReportDraft, type ProgressDraft, type LeaveDraft } from "@/lib/aiAssistantPolicy.mjs";
 import type { SupportTicketInput } from "@/lib/supportTickets.mjs";
 
@@ -98,6 +99,8 @@ export async function runAssistant(params: {
   attachment?: AssistantAttachment | null;
   /** Trang người dùng đang mở (đường dẫn đã kiểm tra), để hiểu "việc này", "hồ sơ này". */
   page?: AssistantPageContext | null;
+  /** Người dùng bật trả lời bằng giọng: dặn trả lời ngắn, văn nói. */
+  voice?: boolean;
   /** Nhận chữ hiện dần và trạng thái đang tra; bỏ trống thì trả lời một lần. */
   onEvent?: (event: AssistantStreamEvent) => void;
 }, meter: AssistantMeter = newAssistantMeter()): Promise<AssistantReply> {
@@ -126,6 +129,7 @@ export async function runAssistant(params: {
     { type: "text", text: `Hôm nay là ${weekday}, ngày ${today} (giờ Việt Nam). Người dùng: ${params.actorName}; gọi là "${params.address}", tự xưng "em".` },
     { type: "text", text: memoryPromptBlock(await listMemories(params.actor.id)) },
     ...(params.page ? [{ type: "text" as const, text: pagePromptBlock(params.page) }] : []),
+    ...(params.voice ? [{ type: "text" as const, text: VOICE_PROMPT }] : []),
   ];
 
   try {
