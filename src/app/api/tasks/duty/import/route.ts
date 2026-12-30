@@ -40,7 +40,7 @@ export async function POST(request: Request) {
     if (!existing.ok) return apiError("service_unavailable", 503);
     const summary = summarizeDutyImport(resolved.resolved.map((row) => ({ date: row.date, position: row.position, assigneeId: row.assigneeId })), existing.rows, { departmentId, reviewerId });
     if (mode === "preview") {
-      return apiJson({ month: parsed.month, total: parsed.rows.length, valid: resolved.resolved.length, rejected: errors.length, errors, summary });
+      return apiJson({ month: parsed.month, total: parsed.rows.length, valid: resolved.resolved.length, rejected: errors.length, errors, warning: parsed.warning, summary });
     }
     if (errors.length) return invalid("Không thể nhập vì còn nhân sự chưa đối chiếu được.");
     if (summary.locked) return invalid("Lịch hiện tại có ca đã bắt đầu hoặc đã duyệt, không thể thay thế tự động.");
