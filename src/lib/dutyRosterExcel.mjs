@@ -27,6 +27,35 @@ function fail(message) {
   throw new Error(message);
 }
 
+const WEEKDAY_HEADERS = new Map([["chủ nhật", 0], ["cn", 0], ["thứ 2", 1], ["thứ 3", 2], ["thứ 4", 3], ["thứ 5", 4], ["thứ 6", 5], ["thứ 7", 6]]);
+
+function titleMonth(rows) {
+  for (const row of rows) {
+    for (const cell of row ?? []) {
+      if (typeof cell !== "string") continue;
+      const match = normalizeText(cell).match(/tháng\s*(\d{1,2})\s*(?:\/|-|\.|năm)\s*(\d{4})(?!\d)/i);
+      if (match && Number(match[1]) >= 1 && Number(match[1]) <= 12) return `${match[2]}-${match[1].padStart(2, "0")}`;
+    }
+  }
+  return null;
+}
+
+// Ô ngày hiển thị d/m nên năm gõ sai không nhìn thấy được. Khi năm ở tiêu đề khác năm trong ô,
+// cột thứ quyết định năm nào đúng; không phân định được thì từ chối thay vì nhập nhầm tháng.
+function resolveYear(rows, headerIndex, month, dateHeaders) {
+  const title = titleMonth(rows.slice(0, headerIndex));
+  if (!title || title === month || title.slice(5) !== month.slice(5)) return { month, warning: null };
+  const titleYear = title.slice(0, 4);
+  const cellYear = month.slice(0, 4);
+  const weekdays = (rows[headerIndex] ?? []).map((cell) => WEEKDAY_HEADERS.get(normalizeDutyRosterName(cell)));
+  const matches = (year) => daysInMonth(`${year}${month.slice(4)}`) === dateHeaders.size && [...dateHeaders].every(([date, column]) => weekdays[column] !== undefined && new Date(`${year}${date.slice(4)}T00:00:00Z`).getUTCDay() === weekdays[column]);
+  const titleMatches = matches(titleYear);
+  if (titleMatches === matches(cellYear)) fail(`Tiêu đề ghi năm ${titleYear} nhưng các ô ngày lưu năm ${cellYear}. Hãy sửa năm trong ô ngày rồi tải lại file.`);
+  return titleMatches
+    ? { month: title, warning: `Các ô ngày trong file lưu năm ${cellYear}; hệ thống đã dùng năm ${titleYear} theo tiêu đề và cột thứ.` }
+    : { month, warning: `Tiêu đề file ghi năm ${titleYear}; hệ thống dùng năm ${cellYear} theo ô ngày và cột thứ.` };
+}
+
 export function parseDutyRosterWorkbook(workbook) {
   const sheet = workbook?.sheets?.find((item) => Array.isArray(item?.rows) && item.rows.some((row) => normalizeDutyRosterName(row?.[0]).includes("nhân sự/ngày")));
   if (!sheet) fail("Không tìm thấy sheet dữ liệu lịch trực.");
@@ -82,7 +111,8 @@ export function parseDutyRosterWorkbook(workbook) {
     seen.add(key);
   }
   assignments.sort((a, b) => a.date.localeCompare(b.date) || DUTY_IMPORT_POSITIONS.indexOf(a.position) - DUTY_IMPORT_POSITIONS.indexOf(b.position));
-  return { month: currentMonth, rows: assignments };
+  const { month, warning } = resolveYear(rows, headerIndex, currentMonth, dateHeaders);
+  return { month, rows: assignments.map((row) => ({ ...row, date: `${month}${row.date.slice(7)}` })), warning };
 }
 
 export async function readDutyRosterWorkbook(buffer) {
